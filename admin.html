@@ -44,8 +44,28 @@
         <div class="admin-table-wrap"><table><thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Giá</th><th>Tồn kho</th><th>Thao tác</th></tr></thead><tbody id="adminProducts"></tbody></table></div>
       </section>
       <section class="admin-panel">
+        <div class="admin-panel-heading"><h2 id="blogFormTitle">Thêm bài viết</h2><button id="blogCancelEdit" class="btn btn-outline" type="button" hidden>Hủy sửa</button></div>
+        <form id="blogForm" class="admin-form admin-blog-form">
+          <input type="hidden" name="id">
+          <label>Tiêu đề<input name="title" required maxlength="200"></label>
+          <label>Danh mục
+            <select name="category" required>
+              <option value="Xu hướng">Xu hướng</option>
+              <option value="Tin tức">Tin tức</option>
+              <option value="Kiến thức">Kiến thức</option>
+              <option value="Chính sách">Chính sách</option>
+            </select>
+          </label>
+          <label class="admin-wide">Tóm tắt<textarea name="summary" rows="2" required maxlength="500"></textarea></label>
+          <label class="admin-wide">URL ảnh bìa<input name="cover_image" type="url" placeholder="https://..."></label>
+          <label class="admin-wide">Nội dung<textarea name="content" rows="8" required></textarea></label>
+          <button class="btn btn-dark" type="submit">Lưu bài viết</button>
+        </form>
+        <div class="admin-table-wrap"><table><thead><tr><th>Bài viết</th><th>Danh mục</th><th>Ngày đăng</th><th>Thao tác</th></tr></thead><tbody id="adminBlogs"></tbody></table></div>
+      </section>
+      <section class="admin-panel">
         <div class="admin-panel-heading"><h2>Đơn hàng</h2><button id="refreshOrders" class="btn btn-outline" type="button">Tải lại</button></div>
-        <div class="admin-table-wrap"><table><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Điện thoại</th><th>Tổng tiền</th><th>Trạng thái</th><th>Cập nhật</th></tr></thead><tbody id="adminOrders"></tbody></table></div>
+        <div class="admin-table-wrap"><table><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Điện thoại</th><th>Phí ship</th><th>Tổng tiền</th><th>Trạng thái</th><th>Cập nhật</th></tr></thead><tbody id="adminOrders"></tbody></table></div>
       </section>
     </section>
   </main>

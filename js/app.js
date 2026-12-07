@@ -161,27 +161,26 @@ async function loadProfile(user) {
 async function loadOrderHistory() {
   if(!authUser){modalContent.innerHTML='<div class="modal-empty"><p>Đăng nhập để xem lịch sử đơn hàng.</p><button class="btn btn-dark" type="button" data-view="login">Đăng nhập</button></div>';return;}
   modalContent.innerHTML='<p class="muted">Đang tải đơn hàng...</p>';
-  const {data:orders,error}=await supabase.from('orders').select('id,customer_name,total_amount,status,created_at').eq('user_id',authUser.id).order('created_at',{ascending:false});
+  const {data:orders,error}=await supabase.from('orders').select('id,customer_name,total_amount,shipping_fee,payment_method,status,created_at').eq('user_id',authUser.id).order('created_at',{ascending:false});
   if(error){modalContent.innerHTML='<p class="muted">Không tải được lịch sử đơn hàng: '+escapeHtml(error.message)+'</p>';return;}
   if(!orders?.length){modalContent.innerHTML='<div class="modal-empty"><span>▤</span><p>Bạn chưa có đơn hàng.</p></div>';return;}
   const {data:items}=await supabase.from('order_items').select('order_id,product_name,quantity,price').in('order_id',orders.map(order=>order.id));
   const itemsByOrder=new Map();
   (items||[]).forEach(item=>itemsByOrder.set(item.order_id,[...(itemsByOrder.get(item.order_id)||[]),item]));
-  modalContent.innerHTML='<div class="order-history">'+orders.map(order=>'<article class="order-history-item"><h3>Đơn '+escapeHtml(order.id)+'</h3><p>'+new Date(order.created_at).toLocaleString('vi-VN')+' · '+escapeHtml(order.status||'pending')+'</p><ul>'+(itemsByOrder.get(order.id)||[]).map(item=>'<li>'+escapeHtml(item.product_name)+' × '+item.quantity+' · '+sbsMoney(item.price)+'</li>').join('')+'</ul><strong>'+sbsMoney(order.total_amount)+'</strong></article>').join('')+'</div>';
+  modalContent.innerHTML='<div class="order-history">'+orders.map(order=>'<article class="order-history-item"><h3>Đơn '+escapeHtml(order.id)+'</h3><p>'+new Date(order.created_at).toLocaleString('vi-VN')+' · '+escapeHtml(order.status||'pending')+'</p><ul>'+(itemsByOrder.get(order.id)||[]).map(item=>'<li>'+escapeHtml(item.product_name)+' × '+item.quantity+' · '+sbsMoney(item.price)+'</li>').join('')+'</ul><p>Phí vận chuyển: '+sbsMoney(order.shipping_fee)+'</p><p>Thanh toán: '+(order.payment_method==='transfer'?'Chuyển khoản':'Khi nhận hàng')+'</p><strong>'+sbsMoney(order.total_amount)+'</strong></article>').join('')+'</div>';
 }
 async function initializeSupabase() {
-  const {data:sessionData}=await supabase.auth.getSession();
-  authUser=sessionData.session?.user||null;
-  await loadProfile(authUser);
-  supabase.auth.onAuthStateChange((_event,session)=>{
-    authUser=session?.user||null;
-    loadProfile(authUser).then(()=>{if(!modalBackdrop.hidden&&modalTitle.textContent.includes('Tài khoản'))renderAccountMenu();});
-  });
-  const [productResult,blogResult]=await Promise.all([
-    supabase.from('products').select('id,name,category,price,stock,image_url,description,created_at').order('created_at',{ascending:false}),
+  const [sessionResult,blogResult]=await Promise.all([
+    supabase.auth.getSession(),
     supabase.from('blog_posts').select('id,title,summary,content,cover_image,category,created_at').order('created_at',{ascending:false})
   ]);
-  const {data:products,error:productError}=productResult;
+  authUser=sessionResult.data.session?.user||null;
+  await loadProfile(authUser);
+  supabase.auth.onAuthStateChange((event,session)=>{
+    authUser=session?.user||null;
+    loadProfile(authUser).then(()=>{if(!modalBackdrop.hidden&&modalTitle.textContent.includes('Tài khoản'))renderAccountMenu();});
+    if(event==='PASSWORD_RECOVERY')openModal('resetPassword');
+  });
   let posts=blogResult.data;
   let postError=blogResult.error;
   if(postError?.message?.includes('column blog_posts.category does not exist')){
@@ -190,20 +189,6 @@ async function initializeSupabase() {
     posts=legacyBlogResult.data;
     postError=legacyBlogResult.error;
   }
-  if(productError)console.error('Không tải được products:',productError.message);
-  SBS_PRODUCTS=(products||[]).map(row=>({
-    id:escapeHtml(row.id),name:escapeHtml(row.name),brand:escapeHtml((row.description||'').match(/(?:^|\n)Brand: (.+)/)?.[1]||'SKIN BY SARA'),cat:escapeHtml(row.category||'Sản phẩm'),price:row.price,
-    priceText:sbsMoney(row.price),volume:'',tag:escapeHtml(row.category||'Sản phẩm'),skin:'',
-    active:escapeHtml((row.description||'').replace(/(?:^|\n)Brand: .+(?:\n|$)/,'')),desc:escapeHtml((row.description||'').replace(/(?:^|\n)Brand: .+(?:\n|$)/,'')),img:safeImageUrl(row.image_url),stock:row.stock
-  }));
-  if(sbsCategorySelect){
-    const categories=[...new Set(SBS_PRODUCTS.map(product=>product.cat))].sort((a,b)=>a.localeCompare(b,'vi'));
-    sbsCategorySelect.replaceChildren(new Option('Tất cả danh mục',''),...categories.map(category=>new Option(category,category)));
-  }
-  if(heroProductImage&&SBS_PRODUCTS[0]?.img)heroProductImage.src=SBS_PRODUCTS[0].img;
-  homeFeaturedIds=SBS_PRODUCTS.slice(0,8).map(product=>product.id);
-  sbsRenderHomeHighlights();sbsRender();
-  if(productError)sbsResultCount.textContent='Không tải được sản phẩm: '+productError.message;
   if(postError)console.error('Không tải được blog_posts:',postError.message);
   SBS_BLOG_POSTS=(posts||[]).map(row=>({
     id:escapeHtml(row.id),category:normalizeBlogCategory(row.category,row.title),date:row.created_at?new Date(row.created_at).toLocaleDateString('vi-VN'):'',
@@ -219,8 +204,10 @@ const modalViews = {
   voucher: ['Mã ưu đãi', `<div class="modal-empty"><span>％</span><p>Ưu đãi sẽ được cập nhật trong thời gian tới.</p></div>`],
   orders: ['Lịch sử đặt hàng', '<p class="muted">Đang tải đơn hàng...</p>'],
   returns: ['Yêu cầu đổi trả', `<div class="preview-form"><p class="muted">Khu vực gửi yêu cầu đổi trả sẽ được cập nhật khi website triển khai chính thức.</p><label>Mã đơn hàng<input placeholder="Nhập mã đơn hàng"></label><label>Nội dung yêu cầu<textarea rows="3" placeholder="Mô tả yêu cầu của bạn"></textarea></label><button class="btn btn-dark" type="button">Gửi yêu cầu</button><small>Biểu mẫu minh họa, chưa gửi hoặc lưu thông tin.</small></div>`],
-  login: ['Đăng nhập', `<form class="preview-form" data-auth-form="login"><label>Email<input name="email" type="email" autocomplete="email" required placeholder="email@example.com"></label><label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Đăng nhập</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="register">Tạo tài khoản</button></form>`],
-  register: ['Tạo tài khoản', `<form class="preview-form" data-auth-form="register"><label>Họ và tên<input name="full_name" autocomplete="name" required maxlength="120" placeholder="Tên của bạn"></label><label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="09xx xxx xxx"></label><label>Email<input name="email" type="email" autocomplete="email" required placeholder="email@example.com"></label><label>Mật khẩu<input name="password" type="password" autocomplete="new-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Đăng ký</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="login">Đã có tài khoản? Đăng nhập</button></form>`],
+  login: ['Đăng nhập', `<form class="preview-form" data-auth-form="login"><label>Email<input name="email" type="email" autocomplete="email" required placeholder="email@example.com"></label><label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Đăng nhập</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="forgotPassword">Quên mật khẩu?</button><button type="button" class="text-link" data-view="register">Tạo tài khoản</button></form>`],
+  forgotPassword: ['Đặt lại mật khẩu', `<form class="preview-form" data-auth-form="forgot"><p class="muted">Nhập email tài khoản để nhận liên kết đặt lại mật khẩu.</p><label>Email<input name="email" type="email" autocomplete="email" required placeholder="email@example.com"></label><button class="btn btn-dark" type="submit">Gửi liên kết</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="login">Quay lại đăng nhập</button></form>`],
+  resetPassword: ['Tạo mật khẩu mới', `<form class="preview-form" data-auth-form="reset-password"><label>Mật khẩu mới<input name="password" type="password" autocomplete="new-password" required minlength="6"></label><label>Nhập lại mật khẩu<input name="passwordConfirm" type="password" autocomplete="new-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Cập nhật mật khẩu</button><p class="muted" data-auth-message></p></form>`],
+  register: ['Tạo tài khoản', `<form class="preview-form" data-auth-form="register"><label>Họ và tên<input name="full_name" autocomplete="name" required maxlength="120" placeholder="Tên của bạn"></label><label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required pattern="[0-9+(). -]{9,18}" maxlength="18" placeholder="09xx xxx xxx"></label><label>Email<input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="email@example.com"></label><label>Mật khẩu<input name="password" type="password" autocomplete="new-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Đăng ký</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="login">Đã có tài khoản? Đăng nhập</button></form>`],
   wishlist: ['Yêu thích', `<div class="modal-empty"><span>♡</span><p>Bạn chưa có sản phẩm yêu thích.</p></div>`],
   cart: ['Giỏ hàng', `<div class="freeship-demo"><strong>Ưu đãi vận chuyển</strong><div class="freeship-track"><span></span></div><small>Thêm sản phẩm để xem tiến trình ưu đãi vận chuyển (demo).</small></div><div class="modal-empty"><span>♡</span><p>Giỏ hàng hiện đang trống.</p><button class="btn btn-outline" type="button" data-navigate-products>Tiếp tục khám phá</button></div>`],
   checkout: ['Thanh toán', `<div class="preview-form"><p class="muted">Thông tin thanh toán sẽ được hiển thị tại đây khi có sản phẩm trong giỏ hàng.</p><label>Họ và tên<input placeholder="Tên người nhận"></label><label>Email<input type="email" placeholder="email@example.com"></label><label>Địa chỉ nhận hàng<input placeholder="Địa chỉ"></label><button class="btn btn-dark" type="button">Tiếp tục</button><small>Chỉ là giao diện minh họa, không phát sinh giao dịch.</small></div>`],
@@ -279,7 +266,7 @@ const policyViews = {
     <article class="policy-content">
       <section>
         <h3>Phí và ưu đãi vận chuyển</h3>
-        <p>Miễn phí giao hàng cho đơn hàng có giá trị từ 500.000đ sau khi áp dụng ưu đãi (nếu có). Với đơn dưới mức này, phí vận chuyển được hiển thị khi xác nhận đơn và phụ thuộc địa chỉ nhận hàng, khối lượng cùng đơn vị vận chuyển.</p>
+        <p>Miễn phí giao hàng cho đơn hàng có giá trị từ 500.000đ. Đơn dưới mức này áp dụng phí vận chuyển tạm tính 30.000đ; cửa hàng sẽ xác nhận lại nếu địa chỉ hoặc điều kiện giao nhận làm thay đổi cước.</p>
       </section>
       <section>
         <h3>Thời gian giao dự kiến</h3>
@@ -296,7 +283,7 @@ const policyViews = {
       <section>
         <h3>Thông tin được thu thập và mục đích sử dụng</h3>
         <p>SKIN BY SARA chỉ yêu cầu thông tin cần thiết để xử lý đơn hàng, giao nhận, chăm sóc khách hàng và duy trì tài khoản, như họ tên, số điện thoại, email, địa chỉ nhận hàng và lịch sử giao dịch.</p>
-        <p>Thông tin được sử dụng để xác nhận/giao đơn, hỗ trợ sau mua, xử lý đổi trả và gửi cập nhật liên quan đến dịch vụ. Khách hàng có thể liên hệ cửa hàng để cập nhật hoặc yêu cầu xóa thông tin tài khoản, trong phạm vi không trái với nghĩa vụ lưu trữ theo quy định.</p>
+        <p>Thông tin được sử dụng để xác nhận/giao đơn, hỗ trợ sau mua, xử lý đổi trả và gửi cập nhật liên quan đến dịch vụ. Lời nhắn gửi qua biểu mẫu liên hệ được lưu trong hệ thống để nhân viên tiếp nhận và phản hồi yêu cầu. Khách hàng có thể liên hệ cửa hàng để cập nhật hoặc yêu cầu xóa thông tin tài khoản, trong phạm vi không trái với nghĩa vụ lưu trữ theo quy định.</p>
       </section>
       <section>
         <h3>Bảo mật và chia sẻ thông tin</h3>
@@ -382,14 +369,26 @@ document.addEventListener('submit',async event=>{
   submit.disabled=true;message.textContent='Đang xử lý...';
   try{
     if(form.dataset.authForm==='register'){
-      const {data,error}=await supabase.auth.signUp({email:values.email,password:values.password,options:{data:{full_name:values.full_name,phone:values.phone||null}}});
+      const fullName=String(values.full_name||'').trim(),phone=String(values.phone||'').trim();
+      if(fullName.length<2||fullName.length>120||!/^[0-9+(). -]{9,18}$/.test(phone)||phone.replace(/\D/g,'').length<9)throw new Error('Vui lòng nhập họ tên và số điện thoại hợp lệ.');
+      const {data,error}=await supabase.auth.signUp({email:String(values.email||'').trim().toLowerCase(),password:values.password,options:{data:{full_name:fullName,phone}}});
       if(error)throw error;
       if(data.user&&data.session){
-        const {error:profileError}=await supabase.from('profiles').upsert({id:data.user.id,full_name:values.full_name,phone:values.phone||null},{onConflict:'id'});
+        const {error:profileError}=await supabase.from('profiles').upsert({id:data.user.id,full_name:fullName,phone},{onConflict:'id'});
         if(profileError)throw profileError;
       }
       if(data.session){authUser=data.user;await loadProfile(authUser);renderAccountMenu();}
       else message.textContent='Đã tạo tài khoản. Hãy xác nhận email rồi đăng nhập.';
+    }else if(form.dataset.authForm==='forgot'){
+      const email=String(values.email||'').trim().toLowerCase();
+      const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:new URL('/index.html',location.origin).href});
+      if(error)throw error;
+      message.textContent='Nếu email này đã đăng ký, liên kết đặt lại mật khẩu sẽ được gửi đến hộp thư.';
+    }else if(form.dataset.authForm==='reset-password'){
+      if(values.password!==values.passwordConfirm)throw new Error('Hai mật khẩu chưa khớp.');
+      const {error}=await supabase.auth.updateUser({password:values.password});
+      if(error)throw error;
+      message.textContent='Mật khẩu đã được cập nhật. Bạn có thể tiếp tục sử dụng tài khoản.';
     }else{
       const {data,error}=await supabase.auth.signInWithPassword({email:values.email,password:values.password});
       if(error)throw error;
@@ -406,28 +405,43 @@ function closeModal() {
 $('#modalClose').addEventListener('click', closeModal);
 modalBackdrop.addEventListener('click', e => { if (e.target === modalBackdrop) closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modalBackdrop.hidden) closeModal(); });
-$('#contactForm').addEventListener('submit', e => {
+$('#contactForm').addEventListener('submit', async e => {
   e.preventDefault();
-  modalTitle.textContent = 'Cảm ơn bạn';
-  modalContent.textContent = 'Đây là biểu mẫu xem trước. Chưa có dữ liệu nào được gửi hoặc lưu trữ.';
-  modalBackdrop.hidden = false;
-  e.target.reset();
+  const form=e.currentTarget,submitButton=form.querySelector('[type="submit"]'),status=$('#contactStatus');
+  const values=new FormData(form);
+  const name=String(values.get('name')||'').trim();
+  const email=String(values.get('email')||'').trim().toLowerCase();
+  const message=String(values.get('message')||'').trim();
+  if(submitButton.disabled)return;
+  if(name.length<2||name.length>120||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||message.length<1||message.length>3000){
+    status.textContent='Vui lòng kiểm tra họ tên, email hợp lệ và lời nhắn (tối đa 3.000 ký tự).';return;
+  }
+  submitButton.disabled=true;
+  status.textContent='Đang gửi lời nhắn…';
+  try{
+    const {error}=await supabase.from('contacts').insert({name,email,message});
+    if(error)throw error;
+    form.reset();
+    status.textContent='Cảm ơn bạn! Lời nhắn đã được gửi thành công đến SKIN BY SARA.';
+  }catch(error){
+    console.error('Không gửi được lời nhắn liên hệ:',error);
+    status.textContent='Chưa gửi được lời nhắn. Vui lòng thử lại hoặc gọi 0382 627 328 / email thuongnguyenthihoai24@gmail.com.';
+  }finally{
+    submitButton.disabled=false;
+  }
 });
 
 
-// Seller chat: local UI preview only; no real seller connection or message storage.
+// The support chat provides automated guidance; direct contact details are available for staff replies.
 const chatLauncher = $('#chatLauncher');
 const sellerChat = $('#sellerChat');
 const chatClose = $('#chatClose');
-const chatForm = $('#chatForm');
-const chatInput = $('#chatInput');
 const chatMessages = $('#chatMessages');
 
 function toggleSellerChat(forceOpen) {
   const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : sellerChat.hidden;
   sellerChat.hidden = !shouldOpen;
   chatLauncher.setAttribute('aria-expanded', String(shouldOpen));
-  if (shouldOpen) chatInput.focus();
 }
 chatLauncher.addEventListener('click', () => toggleSellerChat());
 chatClose.addEventListener('click', () => toggleSellerChat(false));
@@ -443,18 +457,6 @@ function addChatMessage(message, sender) {
   chatMessages.appendChild(bubble);
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
-chatForm.addEventListener('submit', event => {
-  event.preventDefault();
-  const message = chatInput.value.trim();
-  if (!message) return;
-  addChatMessage(message, 'visitor');
-  chatInput.value = '';
-  window.setTimeout(() => {
-    addChatMessage('Cảm ơn bạn đã nhắn tin! Đây là bản demo giao diện nên tin nhắn chưa được chuyển đến nhân viên tư vấn. Khi triển khai chính thức, khung chat có thể kết nối với người bán.', 'seller');
-  }, 450);
-});
-
-
 // Skin Routine Quiz — local demo only, no diagnosis or medical advice.
 const quizQuestions = [
  {title:'Bước 1 · Loại da của bạn?',options:['Da dầu','Da khô','Da hỗn hợp','Da thường','Da nhạy cảm']},
@@ -483,16 +485,18 @@ modalContent.addEventListener('click',event=>{
 document.querySelectorAll('.quick-chips button').forEach(button=>button.addEventListener('click',()=>{
  const question=button.dataset.quickQuestion;
  addChatMessage(question,'visitor');
+ const directSupport='Để được hỗ trợ trực tiếp, gọi 0382 627 328, email thuongnguyenthihoai24@gmail.com hoặc nhắn Zalo 0382 627 328.';
  const replies={
-  sensitive:'Với làn da nhạy cảm, bạn có thể ưu tiên quy trình tối giản: làm sạch dịu nhẹ, dưỡng ẩm và chống nắng. Đây là gợi ý chung trong bản demo; hãy thử sản phẩm mới trên vùng da nhỏ trước khi dùng rộng rãi.',
-  shipping:'Chính sách giao hàng và đổi trả chính thức sẽ được cập nhật tại đây khi website đi vào vận hành. Mục tiêu giao diện hiện tại là minh họa vị trí hiển thị thông tin.',
-  order:'Đây là khung chat mô phỏng nên chưa thể tra cứu đơn hàng thật. Khi triển khai chính thức, chức năng này sẽ kết nối với hệ thống quản lý đơn.'
+  sensitive:'Với làn da nhạy cảm, bạn có thể ưu tiên quy trình tối giản: làm sạch dịu nhẹ, dưỡng ẩm và chống nắng. Đây là gợi ý chung, không thay thế tư vấn chuyên môn; hãy thử sản phẩm mới trên vùng da nhỏ trước khi dùng rộng rãi.',
+  shipping:'Bạn có thể xem chính sách giao hàng và đổi trả tại mục Chính sách ở chân trang.',
+  order:'Để được hỗ trợ kiểm tra đơn hàng, vui lòng cung cấp mã đơn khi liên hệ cửa hàng.'
  };
- addChatMessage(replies[button.dataset.reply]||'Cảm ơn bạn đã quan tâm! Đây là phản hồi tự động của bản demo.','seller');
+ addChatMessage(`${replies[button.dataset.reply]||'Cảm ơn bạn đã quan tâm.'} ${directSupport}`,'seller');
 }));
 
 /* Product catalog data and interactions */
 let SBS_PRODUCTS = [];
+let productDataSource = 'sample';
 const heroProductImage=document.getElementById('heroProductImage');
 const homeProductGrid=document.getElementById('homeProductGrid');
 let homeFeaturedIds=[];
@@ -502,7 +506,8 @@ function homeCarouselVisibleCount(){return window.matchMedia('(max-width:560px)'
 function homeCarouselCardMarkup(id,isClone=false){
  const product=SBS_PRODUCTS.find(item=>item.id===id);if(!product)return '';
  const hidden=isClone?' aria-hidden="true"':'',tabindex=isClone?' tabindex="-1"':'';
- return '<article class="home-product-card"'+hidden+'><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></button><div class="home-product-info"><span class="home-product-brand">'+product.brand+'</span><h3>'+product.name+'</h3><p>'+product.active+'</p><div class="home-product-bottom"><span class="home-product-price">'+product.priceText+'</span><span class="home-product-actions"><button class="home-product-detail" type="button" data-home-detail="'+product.id+'"'+tabindex+'>Chi tiết</button><button class="home-product-buy" type="button" data-buy-now="'+product.id+'"'+tabindex+'>Mua ngay</button></span></div></div></article>';
+ const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
+ return '<article class="home-product-card"'+hidden+'><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></button><div class="home-product-info"><span class="home-product-brand">'+product.brand+'</span><h3>'+product.name+'</h3><p>'+product.active+'</p><div class="home-product-bottom"><span class="home-product-price">'+product.priceText+'</span><span class="home-product-actions"><button class="home-product-detail" type="button" data-home-detail="'+product.id+'"'+tabindex+'>Chi tiết</button><button class="home-product-buy" type="button" data-buy-now="'+product.id+'"'+tabindex+purchaseDisabled+'>Mua ngay</button></span></div></div></article>';
 }
 function updateHomeCarousel(){
  if(!homeProductGrid)return;
@@ -557,7 +562,6 @@ document.getElementById('homeCarouselPrev')?.addEventListener('click',()=>{advan
 homeProductGrid?.addEventListener('mouseover',event=>{if(event.target.closest('.home-product-card')&&!homeCarouselHovered){homeCarouselHovered=true;stopAutoplay();}});
 homeProductGrid?.addEventListener('mouseout',event=>{const card=event.target.closest('.home-product-card');if(card&&!card.contains(event.relatedTarget)&&!event.relatedTarget?.closest?.('.home-product-card')){homeCarouselHovered=false;startAutoplay();}});
 window.addEventListener('resize',()=>{if(homeCarouselVisibleCount()!==homeCarouselRenderedCount){sbsRenderHomeHighlights();return;}updateHomeCarousel();startAutoplay();});
-sbsRenderHomeHighlights();
 homeProductGrid?.addEventListener('click',event=>{const button=event.target.closest('[data-home-detail]');if(button)sbsOpenDetail(button.dataset.homeDetail);});
 
 const gentleMotionQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -649,13 +653,100 @@ const skinConcernKeywords={
  brightening:['niacinamide','vitamin c','glutathione','alpha arbutin','sáng da','đều màu']
 };
 const skinConcernLabels={hydration:'Cấp ẩm & Phục hồi',antiaging:'Chống lão hóa',brightening:'Sáng da & Đều màu'};
+const sbsCollectionCategories={age:['chống lão hóa'],hydrate:['dưỡng ẩm','phục hồi'],exfoliate:['tẩy tế bào chết'],daily:['làm sạch','tẩy trang','dưỡng thể']};
 const sbsGrid = document.getElementById('productGrid');
 const sbsSearch = document.getElementById('productSearch');
 const sbsCategorySelect = document.getElementById('productCategorySelect');
 const sbsSort = document.getElementById('productSort');
 const sbsResultCount = document.getElementById('productResultCount');
+const productDataStatus = document.getElementById('productDataStatus');
 
 function sbsMoney(value){return value == null ? 'Giá đang cập nhật' : new Intl.NumberFormat('vi-VN').format(value)+'₫';}
+const sampleProductImage='data:image/svg+xml;charset=UTF-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640"><rect width="640" height="640" fill="#fff3f6"/><circle cx="320" cy="275" r="155" fill="#f3dfe6"/><path d="M265 165h110v275H265z" rx="18" fill="#fffafb" stroke="#bd8297" stroke-width="5"/><path d="M287 130h66v42h-66z" fill="#bd8297"/><text x="320" y="490" text-anchor="middle" fill="#765563" font-family="sans-serif" font-size="24" letter-spacing="3">SKIN BY SARA</text></svg>');
+const FALLBACK_PRODUCTS=[
+ {id:'sample-retinol-05',name:'Retinol 0.5% + Niacinamide 5% + Apple C.E',brand:'Dr.Ceutics',cat:'Chống lão hóa',price:650000,description:'Công thức kết hợp retinol, niacinamide và chiết xuất táo, hướng đến hỗ trợ cải thiện nếp nhăn và bề mặt da.'},
+ {id:'sample-retinol-1',name:'Retinol 1% + Niacinamide 10% + Apple C.E',brand:'Dr.Ceutics',cat:'Chống lão hóa',price:880000,description:'Sản phẩm retinol nồng độ 1% kết hợp niacinamide 10% và Apple C.E; cần chống nắng và theo dõi phản ứng da.'},
+ {id:'sample-vitamin-a',name:'Vitamin A Cream 200.000 IU',brand:'Dr.Ceutics',cat:'Chống lão hóa',price:250000,description:'Kem dưỡng vitamin A được giới thiệu với công dụng hỗ trợ chăm sóc da có dấu hiệu lão hóa.'},
+ {id:'sample-basic-vitamin-a',name:'Basic Vitamin A Cream 150.000 IU',brand:'Dr.Ceutics',cat:'Chống lão hóa',price:210000,description:'Kem vitamin A phiên bản cơ bản, hướng đến chăm sóc bề mặt da và dấu hiệu lão hóa.'},
+ {id:'sample-basic-ha',name:'Basic HA Hydration',brand:'Dr.Ceutics',cat:'Dưỡng ẩm & phục hồi',price:140000,description:'Sản phẩm dưỡng ẩm cơ bản với HA, hỗ trợ duy trì cảm giác mềm mại cho da.'},
+ {id:'sample-panthenol',name:'Basic Panthenol 5% + Saccharide Hydrolysate 2% Restoring Serum',brand:'Dr.Ceutics',cat:'Dưỡng ẩm & phục hồi',price:175000,description:'Serum phục hồi với Panthenol và Saccharide Hydrolysate, hỗ trợ cấp ẩm và chăm sóc hàng rào bảo vệ da.'},
+ {id:'sample-rose-gel',name:'Thạch hoa hồng dưỡng ẩm',brand:'Cocoon',cat:'Dưỡng ẩm & phục hồi',price:102000,description:'Kết cấu dạng thạch kết hợp nước hoa hồng, Pentavitin, axit amin và HA.'},
+ {id:'sample-bha',name:'Basic BHA 2% In Alcohol',brand:'Dr.Ceutics',cat:'Tẩy tế bào chết',price:120000,description:'Sản phẩm tẩy tế bào chết hóa học chứa BHA 2%; điều chỉnh tần suất theo tình trạng da.'}
+].map(product=>({
+ id:product.id,name:escapeHtml(product.name),brand:escapeHtml(product.brand),cat:escapeHtml(product.cat),price:product.price,
+ priceText:sbsMoney(product.price),volume:'',tag:escapeHtml(product.cat),skin:'',active:escapeHtml(product.description),
+ desc:escapeHtml(product.description),img:sampleProductImage,stock:0
+}));
+function readProductCache(){
+ try{
+  const cached=JSON.parse(localStorage.getItem('sbs-products-v1')||'null');
+  if(Array.isArray(cached)&&cached.length&&cached.every(product=>product&&product.id!=null&&typeof product.name==='string'))return cached;
+ }catch(error){console.warn('Không đọc được danh mục sản phẩm đã lưu:',error);}
+ return null;
+}
+function writeProductCache(products){
+ try{localStorage.setItem('sbs-products-v1',JSON.stringify(products));}
+ catch(error){console.warn('Không lưu được danh mục sản phẩm trên thiết bị:',error);}
+}
+function mapSupabaseProducts(rows){
+ return rows.map(row=>{
+  const description=String(row.description||'');
+  const productDescription=description.replace(/(?:^|\n)Brand: .+(?:\n|$)/,'');
+  const category=escapeHtml(row.category||'Sản phẩm');
+  return {
+   id:escapeHtml(row.id),name:escapeHtml(row.name),brand:escapeHtml(description.match(/(?:^|\n)Brand: (.+)/)?.[1]||'SKIN BY SARA'),
+   cat:category,price:row.price==null?null:Number(row.price),priceText:sbsMoney(row.price),volume:'',tag:category,skin:'',
+   active:escapeHtml(productDescription),desc:escapeHtml(productDescription),img:safeImageUrl(row.image_url)||sampleProductImage,stock:row.stock
+  };
+ });
+}
+function updateProductGroupCounts(products){
+ document.querySelectorAll('[data-brand-count]').forEach(element=>{
+  const brand=element.dataset.brandCount.trim().toLocaleLowerCase('vi');
+  const count=products.filter(product=>product.brand.trim().toLocaleLowerCase('vi')===brand).length;
+  element.textContent=count+' sản phẩm';
+ });
+ document.querySelectorAll('[data-collection-count]').forEach(element=>{
+  const keywords=sbsCollectionCategories[element.dataset.collectionCount]||[];
+  const count=products.filter(product=>keywords.some(keyword=>product.cat.toLocaleLowerCase('vi').includes(keyword))).length;
+  element.textContent=count+' sản phẩm';
+ });
+}
+function setProductCatalog(products,source){
+ const savedNames=new Set(SBS_PRODUCTS.filter(product=>sbsWishlist.has(String(product.id))).map(product=>product.name.toLocaleLowerCase('vi')));
+ SBS_PRODUCTS=products;
+ updateProductGroupCounts(SBS_PRODUCTS);
+ sbsWishlist.clear();
+ SBS_PRODUCTS.forEach(product=>{if(savedNames.has(product.name.toLocaleLowerCase('vi')))sbsWishlist.add(String(product.id));});
+ productDataSource=source;
+ if(sbsCategorySelect){
+  const categories=[...new Set(SBS_PRODUCTS.map(product=>product.cat))].sort((a,b)=>a.localeCompare(b,'vi'));
+  sbsCategorySelect.replaceChildren(new Option('Tất cả danh mục',''),...categories.map(category=>new Option(category,category)));
+ }
+ const heroImage=SBS_PRODUCTS.find(product=>product.img)?.img;
+ if(heroProductImage){if(heroImage)heroProductImage.src=heroImage;else heroProductImage.removeAttribute('src');}
+ homeFeaturedIds=SBS_PRODUCTS.slice(0,8).map(product=>String(product.id));
+ sbsRenderHomeHighlights();
+ sbsRender();
+ if(productDataStatus){
+  productDataStatus.textContent=source==='live'
+   ?`Danh mục đã đồng bộ với Supabase · ${SBS_PRODUCTS.length} sản phẩm.`
+   :source==='cache'
+    ?'Đang dùng dữ liệu đã lưu trên thiết bị trong khi đồng bộ với Supabase.'
+    :'Đang hiển thị danh mục mẫu tạm thời trong khi đồng bộ với Supabase.';
+ }
+}
+async function loadSupabaseProducts(){
+ const {data,error}=await supabase.from('products').select('id,name,category,price,stock,image_url,description,created_at').order('created_at',{ascending:false});
+ if(error)throw error;
+ const products=mapSupabaseProducts(data||[]);
+ if(!products.length){
+  if(productDataStatus)productDataStatus.textContent='Supabase chưa có sản phẩm; đang dùng danh mục '+(productDataSource==='cache'?'đã lưu.':'mẫu tạm thời.');
+  return;
+ }
+ writeProductCache(products);
+ setProductCatalog(products,'live');
+}
 function sbsMatchesSkinConcern(product,concern){
  const text=[product.name,product.brand,product.cat,product.active,product.tag].join(' ').toLocaleLowerCase('vi');
  return (skinConcernKeywords[concern]||[]).some(keyword=>text.includes(keyword))||(concern==='hydration'&&/\bha\b/i.test(text));
@@ -665,8 +756,7 @@ function sbsFiltered(){
  const cat=sbsCategory || sbsCategorySelect?.value || '';
  let list=SBS_PRODUCTS.filter(p=>{
   const text=[p.name,p.brand,p.cat,p.active,p.skin,p.tag].join(' ').toLocaleLowerCase('vi');
-  const collectionCategories={age:['chống lão hóa'],hydrate:['dưỡng ẩm','phục hồi'],exfoliate:['tẩy tế bào chết'],daily:['làm sạch','tẩy trang','dưỡng thể']};
-  const collectionMatch=!sbsCollectionFilter||(collectionCategories[sbsCollectionFilter]||[]).some(value=>p.cat.toLocaleLowerCase('vi').includes(value));
+  const collectionMatch=!sbsCollectionFilter||(sbsCollectionCategories[sbsCollectionFilter]||[]).some(value=>p.cat.toLocaleLowerCase('vi').includes(value));
   const concernMatch=!sbsConcernFilter||sbsMatchesSkinConcern(p,sbsConcernFilter);
   return (!q||text.includes(q)) && (!cat||p.cat===cat) && (!sbsBrandFilter||p.brand===sbsBrandFilter) && collectionMatch && concernMatch;
  });
@@ -691,6 +781,7 @@ function sbsRender(){
  const list=sbsFiltered(),pages=Math.max(1,Math.ceil(list.length/sbsPageSize));
  sbsPage=Math.min(sbsPage,pages);
  const shown=list.slice((sbsPage-1)*sbsPageSize,sbsPage*sbsPageSize);
+ const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
  sbsResultCount.textContent=`${list.length} sản phẩm${sbsCategory||sbsCategorySelect?.value?' trong danh mục đã chọn':''}${sbsConcernFilter?' · '+skinConcernLabels[sbsConcernFilter]:''}${sbsBrandFilter?' · '+sbsBrandFilter:''}`;
  sbsGrid.innerHTML=shown.length?shown.map(p=>`
  <article class="product-card" data-product-card="${p.id}">
@@ -705,7 +796,7 @@ function sbsRender(){
    <span class="product-volume">${p.volume}</span>
    <p class="product-highlights">${p.active}</p>
    <div class="product-price-row"><span class="product-price">${p.priceText}</span></div>
-   <div class="product-card-actions"><button type="button" class="product-add" data-product-add="${p.id}">Thêm vào giỏ</button><button type="button" class="product-buy-now" data-buy-now="${p.id}">Mua ngay</button><button type="button" class="product-view" data-product-detail="${p.id}">Chi tiết ↗</button></div>
+   <div class="product-card-actions"><button type="button" class="product-add" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button><button type="button" class="product-buy-now" data-buy-now="${p.id}"${purchaseDisabled}>Mua ngay</button><button type="button" class="product-view" data-product-detail="${p.id}">Chi tiết ↗</button></div>
   </div>
  </article>`).join(''):`<div class="product-empty"><h3>${SBS_PRODUCTS.length?'Chưa tìm thấy sản phẩm phù hợp':'Chưa có dữ liệu sản phẩm'}</h3><p>${SBS_PRODUCTS.length?'Thử từ khóa khác hoặc chọn lại danh mục.':'Chạy seed.sql trong Supabase để thêm sản phẩm mẫu.'}</p>${SBS_PRODUCTS.length?'<button type="button" class="btn btn-outline" id="sbsClearFilters">Xóa bộ lọc</button>':''}</div>`;
  document.getElementById('productPageLabel').textContent=`${sbsPage} / ${pages}`;
@@ -716,9 +807,10 @@ function sbsRender(){
 }
 function sbsOpenDetail(id){
  const p=SBS_PRODUCTS.find(x=>String(x.id)===String(id)); if(!p)return;
+ const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
  $('.modal').classList.remove('blog-article-modal','checkout-modal');
  modalTitle.textContent='Thông tin sản phẩm';modalBackdrop.classList.add('product-modal-open');
- modalContent.innerHTML=`<div class="product-detail"><div class="detail-visual"><span class="detail-brand-pill">${p.brand}</span><img src="${p.img}" alt="${p.name}"><span class="detail-visual-caption">SKIN BY SARA · PRODUCT SELECTION</span></div><div class="detail-copy"><p class="eyebrow">${p.cat}</p><h3>${p.name}</h3><div class="detail-price">${p.priceText}</div><p class="detail-volume">${p.volume}</p><p class="detail-desc">${p.desc}</p><div class="detail-highlight"><span class="detail-highlight-label">THÀNH PHẦN / ĐIỂM NỔI BẬT</span><p>${p.active}</p></div><div class="detail-facts"><div><span>Thương hiệu</span><strong>${p.brand}</strong></div><div><span>Loại da / nhu cầu</span><strong>${p.skin}</strong></div><div><span>Danh mục</span><strong>${p.cat}</strong></div></div><div class="detail-actions"><button class="detail-add" type="button" data-product-add="${p.id}">Thêm vào giỏ</button><button class="detail-buy-now" type="button" data-buy-now="${p.id}">Mua ngay</button><button class="detail-save" type="button" data-product-heart="${p.id}">${sbsWishlist.has(p.id)?'♥ Đã yêu thích':'♡ Lưu yêu thích'}</button></div><p class="detail-disclaimer">Thông tin được trình bày theo danh sách sản phẩm bạn cung cấp. Với sản phẩm có giá hoặc quy cách đang cập nhật, vui lòng liên hệ cửa hàng để xác nhận trước khi đặt.</p></div></div>`;
+ modalContent.innerHTML=`<div class="product-detail"><div class="detail-visual"><span class="detail-brand-pill">${p.brand}</span><img src="${p.img}" alt="${p.name}"><span class="detail-visual-caption">SKIN BY SARA · PRODUCT SELECTION</span></div><div class="detail-copy"><p class="eyebrow">${p.cat}</p><h3>${p.name}</h3><div class="detail-price">${p.priceText}</div><p class="detail-volume">${p.volume}</p><p class="detail-desc">${p.desc}</p><div class="detail-highlight"><span class="detail-highlight-label">THÀNH PHẦN / ĐIỂM NỔI BẬT</span><p>${p.active}</p></div><div class="detail-facts"><div><span>Thương hiệu</span><strong>${p.brand}</strong></div><div><span>Loại da / nhu cầu</span><strong>${p.skin}</strong></div><div><span>Danh mục</span><strong>${p.cat}</strong></div></div><div class="detail-actions"><button class="detail-add" type="button" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button><button class="detail-buy-now" type="button" data-buy-now="${p.id}"${purchaseDisabled}>Mua ngay</button><button class="detail-save" type="button" data-product-heart="${p.id}">${sbsWishlist.has(p.id)?'♥ Đã yêu thích':'♡ Lưu yêu thích'}</button></div><p class="detail-disclaimer">Thông tin được trình bày theo danh sách sản phẩm bạn cung cấp. Với sản phẩm có giá hoặc quy cách đang cập nhật, vui lòng liên hệ cửa hàng để xác nhận trước khi đặt.</p></div></div>`;
  modalBackdrop.hidden=false;
 }
 function sbsAddCart(id){
@@ -739,37 +831,51 @@ function sbsShowCart(){
 }
 let sbsCheckoutItems=[],sbsCheckoutFromCart=false;
 function sbsOpenCheckout(items,fromCart){
+ if(productDataSource!=='live'||!items.length)return;
  $('.modal').classList.add('checkout-modal');
- sbsCheckoutFromCart=Boolean(fromCart);sbsCheckoutItems=items.map(p=>Object.assign({},p));const total=items.reduce((n,p)=>n+(p.price||0)*p.qty,0),unknown=items.some(p=>p.price==null);
+ sbsCheckoutFromCart=Boolean(fromCart);sbsCheckoutItems=items.map(p=>Object.assign({},p));
+ const subtotal=items.reduce((sum,item)=>sum+Number(item.price||0)*Number(item.qty||0),0),unknown=items.some(item=>item.price==null||!Number.isFinite(Number(item.price)));
+ const shippingFee=subtotal>=500000?0:30000,total=subtotal+shippingFee;
  const summary=items.map(p=>'<div class="checkout-item"><img src="'+p.img+'" alt=""><div><strong>'+p.name+'</strong><small>'+p.priceText+' · SL: '+p.qty+'</small></div></div>').join('');
  modalTitle.textContent='Thông tin đặt hàng';
- modalContent.innerHTML='<div class="checkout-layout"><div class="checkout-summary"><p class="eyebrow">ĐƠN HÀNG CỦA BẠN</p>'+summary+'<div class="cart-total"><span>Tạm tính</span><strong>'+(unknown?'Cần xác nhận giá':sbsMoney(total))+'</strong></div></div><form id="checkoutForm" class="checkout-form"><label>Họ và tên<input name="customerName" autocomplete="name" value="'+escapeHtml(currentProfile?.full_name||'')+'" required maxlength="100" placeholder="Tên người nhận"></label><label>Số điện thoại<input name="phone" type="tel" autocomplete="tel" value="'+escapeHtml(currentProfile?.phone||'')+'" required pattern="[0-9+(). -]{9,18}" placeholder="09xx xxx xxx"></label><label>Địa chỉ nhận hàng<textarea name="address" autocomplete="street-address" rows="2" required maxlength="300" placeholder="Số nhà, đường, phường/xã, tỉnh/thành">'+escapeHtml(currentProfile?.address||'')+'</textarea></label><fieldset><legend>Phương thức thanh toán</legend><label class="checkout-radio"><input type="radio" name="payment" value="cod" checked><span>Thanh toán khi nhận hàng</span></label><label class="checkout-radio"><input type="radio" name="payment" value="transfer"><span>Chuyển khoản</span></label></fieldset><p class="checkout-demo-note" data-order-message></p><button class="checkout-primary" type="submit">Xác nhận đặt hàng →</button></form></div>';
+ modalContent.innerHTML='<div class="checkout-layout"><div class="checkout-summary"><p class="eyebrow">ĐƠN HÀNG CỦA BẠN</p>'+summary+'<div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(subtotal))+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(total))+'</strong></div></div><p class="checkout-payment-summary">Đơn từ 500.000₫ miễn phí giao hàng; đơn thấp hơn tạm tính 30.000₫. Giá và tồn kho sẽ được kiểm tra lại khi xác nhận đơn.</p></div><form id="checkoutForm" class="checkout-form"><label>Họ và tên<input name="customerName" autocomplete="name" value="'+escapeHtml(currentProfile?.full_name||'')+'" required minlength="2" maxlength="100" placeholder="Tên người nhận"></label><label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="'+escapeHtml(currentProfile?.phone||'')+'" required pattern="[0-9+(). -]{9,18}" placeholder="09xx xxx xxx"></label><label>Địa chỉ nhận hàng<textarea name="address" autocomplete="street-address" rows="2" required minlength="5" maxlength="300" placeholder="Số nhà, đường, phường/xã, tỉnh/thành">'+escapeHtml(currentProfile?.address||'')+'</textarea></label><fieldset><legend>Phương thức thanh toán</legend><label class="checkout-radio"><input type="radio" name="payment" value="cod" checked><span>Thanh toán khi nhận hàng</span></label><label class="checkout-radio"><input type="radio" name="payment" value="transfer"><span>Chuyển khoản</span></label><small class="checkout-payment-hint" data-payment-hint>Thanh toán cho đơn vị giao hàng khi nhận đơn.</small></fieldset><p class="checkout-demo-note" data-order-message role="status" aria-live="polite"></p><button class="checkout-primary" type="submit" data-checkout-submit'+(unknown?' disabled':'')+'>Xác nhận đặt hàng →</button></form></div>';
  modalBackdrop.hidden=false;
+ const paymentHint=modalContent.querySelector('[data-payment-hint]');
+ modalContent.querySelectorAll('[name="payment"]').forEach(input=>input.addEventListener('change',()=>{
+  paymentHint.textContent=input.value==='transfer'?'Cửa hàng sẽ hướng dẫn chuyển khoản sau khi xác nhận đơn; chưa tích hợp mã QR.':'Thanh toán cho đơn vị giao hàng khi nhận đơn.';
+ }));
 }
 async function sbsShowCheckoutConfirmation(form){
  const submitButton=form.querySelector('[type="submit"]');
- const data=new FormData(form),name=String(data.get('customerName')||''),phone=String(data.get('phone')||''),address=String(data.get('address')||''),payment=String(data.get('payment')||'cod');
+ if(submitButton.disabled)return;
+ const data=new FormData(form),name=String(data.get('customerName')||'').trim(),phone=String(data.get('phone')||'').trim(),address=String(data.get('address')||'').trim(),payment=String(data.get('payment')||'cod');
  const user=authUser;
  if(!user){openModal('login');return;}
- if(sbsCheckoutItems.some(item=>item.price==null||!Number.isFinite(Number(item.price)))){form.querySelector('[data-order-message]').textContent='Sản phẩm chưa có giá hợp lệ nên chưa thể đặt hàng.';return;}
+ if(!name||!/^[0-9+(). -]{9,18}$/.test(phone)||phone.replace(/\D/g,'').length<9||address.length<5||sbsCheckoutItems.some(item=>item.id==null||!Number.isInteger(Number(item.qty))||Number(item.qty)<1)){
+  form.querySelector('[data-order-message]').textContent='Kiểm tra lại họ tên, số điện thoại, địa chỉ và số lượng sản phẩm.';return;
+ }
+ if(productDataSource!=='live'){form.querySelector('[data-order-message]').textContent='Chưa thể xác nhận đơn khi danh mục cửa hàng chưa được đồng bộ.';return;}
  submitButton.disabled=true;
+ submitButton.textContent='Đang xử lý…';
  try{
-  const total=sbsCheckoutItems.reduce((sum,item)=>sum+Number(item.price)*item.qty,0);
-  const {data:order,error}=await supabase.from('orders').insert({user_id:user.id,customer_name:name,customer_phone:phone,shipping_address:address,payment_method:payment,total_amount:total,status:'pending'}).select('id').single();
+  const items=sbsCheckoutItems.map(item=>({product_id:String(item.id),quantity:Number(item.qty)}));
+  const {data:result,error}=await supabase.rpc('sbs_create_order',{p_customer_name:name,p_customer_phone:phone,p_shipping_address:address,p_payment_method:payment,p_items:items});
   if(error)throw error;
-  const orderItems=sbsCheckoutItems.map(item=>({order_id:order.id,product_id:item.id,product_name:item.name,quantity:item.qty,price:Number(item.price)}));
-  const {error:itemsError}=await supabase.from('order_items').insert(orderItems);
-  if(itemsError){await supabase.from('orders').delete().eq('id',order.id);throw itemsError;}
-  await supabase.from('profiles').upsert({id:user.id,full_name:name,phone,address},{onConflict:'id'});
+  const order=Array.isArray(result)?result[0]:result;
+  if(!order||order.order_id==null)throw new Error('Hệ thống chưa trả về mã đơn hàng.');
+  const profileResult=await supabase.from('profiles').upsert({id:user.id,full_name:name,phone,address},{onConflict:'id'});
+  if(profileResult.error)console.error('Đơn đã tạo nhưng chưa cập nhật được hồ sơ khách hàng:',profileResult.error.message);
   modalTitle.textContent='Đặt hàng thành công';
-  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.id)+'</strong></p><div class="cart-total"><span>Tổng cộng</span><strong>'+sbsMoney(total)+'</strong></div><button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
+  const subtotal=Number(order.subtotal),shippingFee=Number(order.shipping_fee),total=Number(order.total_amount);
+  const paymentText=payment==='transfer'?'Chuyển khoản':'Thanh toán khi nhận hàng';
+  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.order_id)+'</strong></p><div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+sbsMoney(subtotal)+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+sbsMoney(total)+'</strong></div><p>Phương thức thanh toán: '+paymentText+'</p></div>'+(profileResult.error?'<p class="checkout-payment-summary">Đơn hàng đã được lưu, nhưng thông tin hồ sơ chưa cập nhật được. Vui lòng liên hệ cửa hàng nếu cần chỉnh sửa.</p>':'')+'<button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
   document.getElementById('checkoutThanks').textContent='Cảm ơn '+name;
   if(sbsCheckoutFromCart)sbsCart.splice(0,sbsCart.length);
   sbsUpdateCounts();
  }catch(error){
   console.error(error);
-  form.querySelector('[data-order-message]').textContent=error.message||'Không thể lưu đơn hàng. Hãy kiểm tra quyền truy cập bảng orders và order_items.';
-  submitButton.disabled=false;
+  form.querySelector('[data-order-message]').textContent=error.message||'Không thể xác nhận đơn hàng. Vui lòng thử lại hoặc liên hệ cửa hàng.';
+  submitButton.disabled=false;submitButton.textContent='Xác nhận đặt hàng →';
  }
 }
 document.addEventListener('click',e=>{const buy=e.target.closest('[data-buy-now]');if(buy){const p=SBS_PRODUCTS.find(x=>x.id===buy.dataset.buyNow);if(p)sbsOpenCheckout([{...p,qty:1}]);return;}const checkout=e.target.closest('[data-checkout-start]');if(checkout&&sbsCart.length)sbsOpenCheckout(sbsCart,true);});
@@ -867,7 +973,8 @@ skinRoutineTabs?.addEventListener('click',event=>{
 });
 document.getElementById('routineExplore')?.addEventListener('click',()=>{
  sbsConcernFilter=activeSkinRoutine==='all'?'':activeSkinRoutine;
- sbsCategory='';sbsCategorySelect.value='';sbsBrandFilter='';sbsCollectionFilter='';sbsSearch.value='';sbsPage=1;
+ sbsCategory='';sbsCategorySelect.value='';sbsBrandFilter='';sbsCollectionFilter='';sbsSearch.value='';sbsSort.value='default';sbsPage=1;
+ document.querySelectorAll('#categoryChips button').forEach(button=>button.classList.toggle('active',!button.dataset.category));
  document.querySelectorAll('[data-catalog-brand]').forEach(button=>button.classList.toggle('active',!button.dataset.catalogBrand));
  showPage('products');
  sbsRender();
@@ -904,8 +1011,10 @@ modalContent.addEventListener('click',e=>{
 document.querySelectorAll('.header-action[data-go="cart"]').forEach(b=>b.addEventListener('click',()=>sbsShowCart()));
 document.querySelectorAll('.header-action[data-go="wishlist"]').forEach(b=>b.addEventListener('click',()=>sbsShowWishlist()));
 document.getElementById('sbsClearFilters')?.addEventListener('click',()=>{sbsSearch.value='';sbsCategorySelect.value='';sbsCategory='';sbsBrandFilter='';sbsCollectionFilter='';sbsConcernFilter='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',!x.dataset.catalogBrand));sbsRender();});
-sbsRender();
-initializeSupabase().catch(error=>{
- console.error('Không khởi tạo được Supabase:',error);
- sbsResultCount.textContent='Không thể kết nối Supabase.';
+const cachedProducts=readProductCache();
+setProductCatalog(cachedProducts||FALLBACK_PRODUCTS,cachedProducts?'cache':'sample');
+loadSupabaseProducts().catch(error=>{
+ console.error('Không tải được products:',error);
+ if(productDataStatus)productDataStatus.textContent='Không thể kết nối Supabase; đang dùng dữ liệu '+(productDataSource==='cache'?'đã lưu trên thiết bị.':'mẫu tạm thời.');
 });
+initializeSupabase().catch(error=>console.error('Không khởi tạo được Supabase:',error));
