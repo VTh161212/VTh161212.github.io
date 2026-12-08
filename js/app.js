@@ -507,7 +507,7 @@ function homeCarouselCardMarkup(id,isClone=false){
  const product=SBS_PRODUCTS.find(item=>item.id===id);if(!product)return '';
  const hidden=isClone?' aria-hidden="true"':'',tabindex=isClone?' tabindex="-1"':'';
  const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
- return '<article class="home-product-card"'+hidden+'><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></button><div class="home-product-info"><span class="home-product-brand">'+product.brand+'</span><h3>'+product.name+'</h3><p>'+product.active+'</p><div class="home-product-bottom"><span class="home-product-price">'+product.priceText+'</span><span class="home-product-actions"><button class="home-product-detail" type="button" data-home-detail="'+product.id+'"'+tabindex+'>Chi tiết</button><button class="home-product-buy" type="button" data-buy-now="'+product.id+'"'+tabindex+purchaseDisabled+'>Mua ngay</button></span></div></div></article>';
+ return '<article class="home-product-card"'+hidden+'><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></button><div class="home-product-info"><span class="home-product-category">'+product.cat+'</span><button class="home-product-title" type="button" data-home-detail="'+product.id+'"'+tabindex+'><h3>'+product.name+'</h3></button><div class="home-product-bottom"><span class="home-product-price">'+product.priceText+'</span><span class="home-product-actions"><button class="home-product-add" type="button" data-product-add="'+product.id+'"'+tabindex+purchaseDisabled+'>Thêm vào giỏ</button><button class="home-product-buy" type="button" data-buy-now="'+product.id+'"'+tabindex+purchaseDisabled+'>Mua ngay</button><button class="home-product-detail" type="button" data-home-detail="'+product.id+'"'+tabindex+'>Chi tiết</button></span></div></div></article>';
 }
 function updateHomeCarousel(){
  if(!homeProductGrid)return;
@@ -563,6 +563,13 @@ homeProductGrid?.addEventListener('mouseover',event=>{if(event.target.closest('.
 homeProductGrid?.addEventListener('mouseout',event=>{const card=event.target.closest('.home-product-card');if(card&&!card.contains(event.relatedTarget)&&!event.relatedTarget?.closest?.('.home-product-card')){homeCarouselHovered=false;startAutoplay();}});
 window.addEventListener('resize',()=>{if(homeCarouselVisibleCount()!==homeCarouselRenderedCount){sbsRenderHomeHighlights();return;}updateHomeCarousel();startAutoplay();});
 homeProductGrid?.addEventListener('click',event=>{const button=event.target.closest('[data-home-detail]');if(button)sbsOpenDetail(button.dataset.homeDetail);});
+homeProductGrid?.addEventListener('click',event=>{
+ const button=event.target.closest('[data-product-add]');
+ if(!button)return;
+ sbsAddCart(button.dataset.productAdd);
+ button.textContent='Đã thêm ✓';
+ setTimeout(()=>{if(button.isConnected)button.textContent='Thêm vào giỏ';},900);
+});
 
 const gentleMotionQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
 let gentleMotionObserver=null;
@@ -662,6 +669,37 @@ const sbsResultCount = document.getElementById('productResultCount');
 const productDataStatus = document.getElementById('productDataStatus');
 
 function sbsMoney(value){return value == null ? 'Giá đang cập nhật' : new Intl.NumberFormat('vi-VN').format(value)+'₫';}
+function normalizeCategoryText(value=''){
+ return String(value==null?'':value).replace(/&amp;(?:amp;)*/gi,'&').replace(/\s*&\s*/g,' & ').replace(/\s+/g,' ').trim();
+}
+function normalizeBrandName(value=''){
+ return String(value==null?'':value).trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
+}
+function canonicalBrandName(value=''){
+ const brand=normalizeBrandName(value);
+ if(/^cỏ mềm(?:\s*home\s*lab)?$/.test(brand))return 'cỏ mềm home lab';
+ if(/^dr\s*\.?\s*ceutics$/.test(brand))return 'dr.ceutics';
+ return brand;
+}
+function canonicalBrandLabel(value=''){
+ const brand=canonicalBrandName(value);
+ if(brand==='cỏ mềm home lab')return 'Cỏ Mềm Home Lab';
+ if(brand==='cocoon')return 'Cocoon';
+ if(brand==='dr.ceutics')return 'Dr.Ceutics';
+ return String(value==null?'':value).trim().replace(/\s+/g,' ');
+}
+function productBrandMatches(productBrand,selectedBrand){
+ return canonicalBrandName(productBrand)===canonicalBrandName(selectedBrand);
+}
+function inferProductBrand(name,description,brand){
+ const current=normalizeBrandName(brand);
+ if(current&&current!=='skin by sara')return canonicalBrandLabel(brand);
+ const text=normalizeBrandName([name,description].join(' '));
+ if(text.includes('cỏ mềm')||['tẩy da chết cho mọi loại da','nước tẩy trang cho da dầu mụn','sữa dưỡng thể sâm 1700','kem dưỡng da tay hương trà đào'].some(term=>text.includes(term)))return 'Cỏ Mềm Home Lab';
+ if(text.includes('cocoon')||['thạch hoa hồng dưỡng ẩm','dak lak coffee face polish','nước tẩy trang hoa hồng 500ml','nước tẩy trang sen hậu giang','gentle olive makeup removing milk','bơ dưỡng thể cà phê đắk lắk'].some(term=>text.includes(term)))return 'Cocoon';
+ if(/dr\s*\.?\s*ceutics/i.test(text)||['retinol','vitamin a cream','basic ha hydration','hyaluronic acid + nmfs aqua-shining serum','basic panthenol','basic bha','alcoholic bha','niacinamide 10% + α-arbutin 2% body lotion'].some(term=>text.includes(term)))return 'Dr.Ceutics';
+ return canonicalBrandLabel(brand||'SKIN BY SARA');
+}
 const sampleProductImage='data:image/svg+xml;charset=UTF-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640"><rect width="640" height="640" fill="#fff3f6"/><circle cx="320" cy="275" r="155" fill="#f3dfe6"/><path d="M265 165h110v275H265z" rx="18" fill="#fffafb" stroke="#bd8297" stroke-width="5"/><path d="M287 130h66v42h-66z" fill="#bd8297"/><text x="320" y="490" text-anchor="middle" fill="#765563" font-family="sans-serif" font-size="24" letter-spacing="3">SKIN BY SARA</text></svg>');
 const FALLBACK_PRODUCTS=[
  {id:'sample-retinol-05',name:'Retinol 0.5% + Niacinamide 5% + Apple C.E',brand:'Dr.Ceutics',cat:'Chống lão hóa',price:650000,description:'Công thức kết hợp retinol, niacinamide và chiết xuất táo, hướng đến hỗ trợ cải thiện nếp nhăn và bề mặt da.'},
@@ -673,8 +711,8 @@ const FALLBACK_PRODUCTS=[
  {id:'sample-rose-gel',name:'Thạch hoa hồng dưỡng ẩm',brand:'Cocoon',cat:'Dưỡng ẩm & phục hồi',price:102000,description:'Kết cấu dạng thạch kết hợp nước hoa hồng, Pentavitin, axit amin và HA.'},
  {id:'sample-bha',name:'Basic BHA 2% In Alcohol',brand:'Dr.Ceutics',cat:'Tẩy tế bào chết',price:120000,description:'Sản phẩm tẩy tế bào chết hóa học chứa BHA 2%; điều chỉnh tần suất theo tình trạng da.'}
 ].map(product=>({
- id:product.id,name:escapeHtml(product.name),brand:escapeHtml(product.brand),cat:escapeHtml(product.cat),price:product.price,
- priceText:sbsMoney(product.price),volume:'',tag:escapeHtml(product.cat),skin:'',active:escapeHtml(product.description),
+ id:product.id,name:escapeHtml(product.name),brand:escapeHtml(product.brand),cat:escapeHtml(normalizeCategoryText(product.cat)),price:product.price,
+ priceText:sbsMoney(product.price),volume:'',tag:escapeHtml(normalizeCategoryText(product.cat)),skin:'',active:escapeHtml(product.description),
  desc:escapeHtml(product.description),img:sampleProductImage,stock:0
 }));
 function readProductCache(){
@@ -688,13 +726,49 @@ function writeProductCache(products){
  try{localStorage.setItem('sbs-products-v1',JSON.stringify(products));}
  catch(error){console.warn('Không lưu được danh mục sản phẩm trên thiết bị:',error);}
 }
+function parseProductDescription(description){
+ const text=String(description||'').replace(/\r\n?/g,'\n').trim();
+ if(!text)return [];
+ const headingPattern=/(^|\n|[ \t]+)(MÔ TẢ SẢN PHẨM|CÔNG DỤNG NỔI BẬT|THÀNH PHẦN(?:[ \t]+NỔI BẬT|[ \t]*\/[ \t]*ĐIỂM NỔI BẬT)?|THÔNG TIN SẢN PHẨM|HƯỚNG DẪN SỬ DỤNG|LƯU Ý)[ \t]*(?::[ \t]*|[ \t]*\r?\n|$)/gim;
+ const matches=[...text.matchAll(headingPattern)];
+ if(!matches.length)return [{title:'',content:text}];
+ const sections=[];
+ const firstStart=matches[0].index;
+ const intro=text.slice(0,firstStart).trim();
+ if(intro)sections.push({title:'MÔ TẢ SẢN PHẨM',content:intro});
+ matches.forEach((match,index)=>{
+  const contentStart=match.index+match[0].length;
+  const contentEnd=index+1<matches.length?matches[index+1].index:text.length;
+  sections.push({title:match[2].replace(/\s*\/\s*/g,' / ').toLocaleUpperCase('vi'),content:text.slice(contentStart,contentEnd).trim()});
+ });
+ return sections.filter(section=>section.content);
+}
+function renderProductDescription(description){
+ return parseProductDescription(description).map(section=>{
+  const lines=section.content.split('\n').map(line=>line.trim()).filter(Boolean);
+  const content=[];
+  let bullets=[];
+  const flushBullets=()=>{
+   if(bullets.length)content.push('<ul>'+bullets.map(item=>'<li>'+item+'</li>').join('')+'</ul>');
+   bullets=[];
+  };
+  lines.forEach(line=>{
+   const bullet=line.match(/^(?:[-*•▪]\s*|\d+[.)]\s*)(.+)$/);
+   if(bullet)bullets.push(bullet[1]);
+   else{flushBullets();content.push('<p>'+line+'</p>');}
+  });
+  flushBullets();
+  return (section.title?'<h4>'+section.title+'</h4>':'')+content.join('');
+ }).join('');
+}
 function mapSupabaseProducts(rows){
  return rows.map(row=>{
   const description=String(row.description||'');
-  const productDescription=description.replace(/(?:^|\n)Brand: .+(?:\n|$)/,'');
-  const category=escapeHtml(row.category||'Sản phẩm');
+  const productDescription=description.replace(/(?:^|\n)Brand: .+(?:\n|$)/i,'');
+  const listedBrand=description.match(/(?:^|\n)Brand:\s*([^\r\n]+)/i)?.[1]||'';
+  const category=escapeHtml(normalizeCategoryText(row.category||'Sản phẩm'));
   return {
-   id:escapeHtml(row.id),name:escapeHtml(row.name),brand:escapeHtml(description.match(/(?:^|\n)Brand: (.+)/)?.[1]||'SKIN BY SARA'),
+   id:escapeHtml(row.id),name:escapeHtml(row.name),brand:escapeHtml(inferProductBrand(row.name,description,listedBrand)),
    cat:category,price:row.price==null?null:Number(row.price),priceText:sbsMoney(row.price),volume:'',tag:category,skin:'',
    active:escapeHtml(productDescription),desc:escapeHtml(productDescription),img:safeImageUrl(row.image_url)||sampleProductImage,stock:row.stock
   };
@@ -702,8 +776,8 @@ function mapSupabaseProducts(rows){
 }
 function updateProductGroupCounts(products){
  document.querySelectorAll('[data-brand-count]').forEach(element=>{
-  const brand=element.dataset.brandCount.trim().toLocaleLowerCase('vi');
-  const count=products.filter(product=>product.brand.trim().toLocaleLowerCase('vi')===brand).length;
+  const brand=element.dataset.brandCount;
+  const count=products.filter(product=>productBrandMatches(product.brand,brand)).length;
   element.textContent=count+' sản phẩm';
  });
  document.querySelectorAll('[data-collection-count]').forEach(element=>{
@@ -714,13 +788,18 @@ function updateProductGroupCounts(products){
 }
 function setProductCatalog(products,source){
  const savedNames=new Set(SBS_PRODUCTS.filter(product=>sbsWishlist.has(String(product.id))).map(product=>product.name.toLocaleLowerCase('vi')));
- SBS_PRODUCTS=products;
+ SBS_PRODUCTS=products.map(product=>({
+  ...product,
+  brand:escapeHtml(inferProductBrand(product.name,product.desc||product.active,product.brand)),
+  cat:escapeHtml(normalizeCategoryText(product.cat)),
+  tag:escapeHtml(normalizeCategoryText(product.tag||product.cat))
+ }));
  updateProductGroupCounts(SBS_PRODUCTS);
  sbsWishlist.clear();
  SBS_PRODUCTS.forEach(product=>{if(savedNames.has(product.name.toLocaleLowerCase('vi')))sbsWishlist.add(String(product.id));});
  productDataSource=source;
  if(sbsCategorySelect){
-  const categories=[...new Set(SBS_PRODUCTS.map(product=>product.cat))].sort((a,b)=>a.localeCompare(b,'vi'));
+  const categories=[...new Set(SBS_PRODUCTS.map(product=>normalizeCategoryText(product.cat)))].sort((a,b)=>a.localeCompare(b,'vi'));
   sbsCategorySelect.replaceChildren(new Option('Tất cả danh mục',''),...categories.map(category=>new Option(category,category)));
  }
  const heroImage=SBS_PRODUCTS.find(product=>product.img)?.img;
@@ -758,7 +837,7 @@ function sbsFiltered(){
   const text=[p.name,p.brand,p.cat,p.active,p.skin,p.tag].join(' ').toLocaleLowerCase('vi');
   const collectionMatch=!sbsCollectionFilter||(sbsCollectionCategories[sbsCollectionFilter]||[]).some(value=>p.cat.toLocaleLowerCase('vi').includes(value));
   const concernMatch=!sbsConcernFilter||sbsMatchesSkinConcern(p,sbsConcernFilter);
-  return (!q||text.includes(q)) && (!cat||p.cat===cat) && (!sbsBrandFilter||p.brand===sbsBrandFilter) && collectionMatch && concernMatch;
+  return (!q||text.includes(q)) && (!cat||normalizeCategoryText(p.cat)===normalizeCategoryText(cat)) && (!sbsBrandFilter||productBrandMatches(p.brand,sbsBrandFilter)) && collectionMatch && concernMatch;
  });
  const sort=sbsSort?.value||'default';
  if(sort==='price-low') list.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity));
@@ -789,12 +868,8 @@ function sbsRender(){
    <img src="${p.img}" alt="${p.name}" loading="lazy">
    <span class="product-tag">${p.tag}</span>
   </button>
-  <button type="button" class="product-heart ${sbsWishlist.has(p.id)?'is-saved':''}" data-product-heart="${p.id}" aria-label="Thêm ${p.name} vào yêu thích">${sbsWishlist.has(p.id)?'♥':'♡'}</button>
   <div class="product-info">
-   <span class="product-brand">${p.brand}</span>
    <button type="button" class="product-title-link" data-product-detail="${p.id}"><h3 class="product-title">${p.name}</h3></button>
-   <span class="product-volume">${p.volume}</span>
-   <p class="product-highlights">${p.active}</p>
    <div class="product-price-row"><span class="product-price">${p.priceText}</span></div>
    <div class="product-card-actions"><button type="button" class="product-add" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button><button type="button" class="product-buy-now" data-buy-now="${p.id}"${purchaseDisabled}>Mua ngay</button><button type="button" class="product-view" data-product-detail="${p.id}">Chi tiết ↗</button></div>
   </div>
@@ -808,9 +883,10 @@ function sbsRender(){
 function sbsOpenDetail(id){
  const p=SBS_PRODUCTS.find(x=>String(x.id)===String(id)); if(!p)return;
  const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
+ const descriptionMarkup=renderProductDescription(p.desc);
  $('.modal').classList.remove('blog-article-modal','checkout-modal');
  modalTitle.textContent='Thông tin sản phẩm';modalBackdrop.classList.add('product-modal-open');
- modalContent.innerHTML=`<div class="product-detail"><div class="detail-visual"><span class="detail-brand-pill">${p.brand}</span><img src="${p.img}" alt="${p.name}"><span class="detail-visual-caption">SKIN BY SARA · PRODUCT SELECTION</span></div><div class="detail-copy"><p class="eyebrow">${p.cat}</p><h3>${p.name}</h3><div class="detail-price">${p.priceText}</div><p class="detail-volume">${p.volume}</p><p class="detail-desc">${p.desc}</p><div class="detail-highlight"><span class="detail-highlight-label">THÀNH PHẦN / ĐIỂM NỔI BẬT</span><p>${p.active}</p></div><div class="detail-facts"><div><span>Thương hiệu</span><strong>${p.brand}</strong></div><div><span>Loại da / nhu cầu</span><strong>${p.skin}</strong></div><div><span>Danh mục</span><strong>${p.cat}</strong></div></div><div class="detail-actions"><button class="detail-add" type="button" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button><button class="detail-buy-now" type="button" data-buy-now="${p.id}"${purchaseDisabled}>Mua ngay</button><button class="detail-save" type="button" data-product-heart="${p.id}">${sbsWishlist.has(p.id)?'♥ Đã yêu thích':'♡ Lưu yêu thích'}</button></div><p class="detail-disclaimer">Thông tin được trình bày theo danh sách sản phẩm bạn cung cấp. Với sản phẩm có giá hoặc quy cách đang cập nhật, vui lòng liên hệ cửa hàng để xác nhận trước khi đặt.</p></div></div>`;
+ modalContent.innerHTML=`<div class="product-detail"><div class="detail-visual"><span class="detail-brand-pill">${p.brand}</span><img src="${p.img}" alt="${p.name}"><span class="detail-visual-caption">SKIN BY SARA · PRODUCT SELECTION</span></div><div class="detail-copy"><p class="eyebrow">${p.cat}</p><h3>${p.name}</h3><div class="detail-price">${p.priceText}</div><p class="detail-volume">${p.volume}</p><div class="detail-description">${descriptionMarkup}</div><div class="detail-facts"><div><span>Thương hiệu</span><strong>${p.brand}</strong></div><div><span>Loại da / nhu cầu</span><strong>${p.skin}</strong></div><div><span>Danh mục</span><strong>${p.cat}</strong></div></div><div class="detail-actions"><button class="detail-add" type="button" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button><button class="detail-buy-now" type="button" data-buy-now="${p.id}"${purchaseDisabled}>Mua ngay</button><button class="detail-save" type="button" data-product-heart="${p.id}">${sbsWishlist.has(p.id)?'♥ Đã yêu thích':'♡ Lưu yêu thích'}</button></div><p class="detail-disclaimer">Thông tin được trình bày theo danh sách sản phẩm bạn cung cấp. Với sản phẩm có giá hoặc quy cách đang cập nhật, vui lòng liên hệ cửa hàng để xác nhận trước khi đặt.</p></div></div>`;
  modalBackdrop.hidden=false;
 }
 function sbsAddCart(id){
@@ -998,7 +1074,7 @@ document.getElementById('productNext')?.addEventListener('click',()=>{sbsPage++;
 sbsGrid?.addEventListener('click',e=>{
  if(e.target.closest('#sbsClearFilters')){sbsSearch.value='';sbsCategorySelect.value='';sbsCategory='';sbsBrandFilter='';sbsCollectionFilter='';sbsConcernFilter='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',!x.dataset.catalogBrand));sbsRender();return;}
  const detail=e.target.closest('[data-product-detail]');if(detail){sbsOpenDetail(detail.dataset.productDetail);return;}
- const add=e.target.closest('[data-product-add]');if(add){sbsAddCart(add.dataset.productAdd);add.textContent='Đã thêm ✓';setTimeout(()=>{if(add.isConnected)add.textContent='Thêm giỏ hàng';},900);return;}
+ const add=e.target.closest('[data-product-add]');if(add){sbsAddCart(add.dataset.productAdd);add.textContent='Đã thêm ✓';setTimeout(()=>{if(add.isConnected)add.textContent='Thêm vào giỏ';},900);return;}
  const heart=e.target.closest('[data-product-heart]');if(heart){sbsToggleWish(heart.dataset.productHeart);}
 });
 modalContent.addEventListener('click',e=>{
