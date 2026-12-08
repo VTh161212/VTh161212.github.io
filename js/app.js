@@ -91,6 +91,7 @@ const initialPage = location.hash.slice(1);
 showPage(pageViews[initialPage] ? initialPage : 'home', false);
 
 const announcementMessages=[
+  'ĐĂNG KÝ TÀI KHOẢN MỚI — GIẢM 30% TỐI ĐA 50.000₫ CHO ĐƠN TỪ 200.000₫ VỚI MÃ CHAO30',
   'SKIN BY SARA — ADVANCED SKINCARE',
   'MIỄN PHÍ VẬN CHUYỂN CHO ĐƠN HÀNG TỪ 500.000Đ',
   'TƯ VẤN CHĂM SÓC DA CÁ NHÂN HÓA 1:1'
@@ -136,6 +137,12 @@ let currentProfile = null;
 function escapeHtml(value='') {
   return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
+function sbsWelcomeOfferMarkup(expiresAt, includeConfirmation=false) {
+  const expiry=expiresAt&&Number.isFinite(new Date(expiresAt).getTime())
+    ?new Date(expiresAt).toLocaleString('vi-VN')
+    :'14 ngày kể từ thời điểm tạo tài khoản';
+  return '<section class="welcome-offer-card"><p class="eyebrow">ƯU ĐÃI CHÀO MỪNG KHÁCH HÀNG MỚI</p><strong class="welcome-offer-code">CHAO30</strong><p>Giảm 30% tiền hàng, tối đa 50.000₫ cho đơn từ 200.000₫.</p><p>Áp dụng cho đơn hàng đầu tiên, 1 lần/tài khoản; không áp dụng trên phí vận chuyển.</p><p class="welcome-offer-expiry">Hạn sử dụng: <strong>'+escapeHtml(expiry)+'</strong></p>'+(includeConfirmation?'<p>Vui lòng xác nhận email để đăng nhập và sử dụng mã.</p>':'')+'</section>';
+}
 function safeImageUrl(value) {
   const url=String(value||'');
   return /^https:\/\//i.test(url)||/^data:image\/(?:webp|png|jpe?g|gif);base64,/i.test(url)?url:'';
@@ -162,13 +169,13 @@ async function loadProfile(user) {
 async function loadOrderHistory() {
   if(!authUser){modalContent.innerHTML='<div class="modal-empty"><p>Đăng nhập để xem lịch sử đơn hàng.</p><button class="btn btn-dark" type="button" data-view="login">Đăng nhập</button></div>';return;}
   modalContent.innerHTML='<p class="muted">Đang tải đơn hàng...</p>';
-  const {data:orders,error}=await supabase.from('orders').select('id,customer_name,total_amount,shipping_fee,payment_method,status,created_at').eq('user_id',authUser.id).order('created_at',{ascending:false});
+  const {data:orders,error}=await supabase.from('orders').select('id,customer_name,subtotal,discount_code,discount_amount,total_amount,shipping_fee,payment_method,status,created_at').eq('user_id',authUser.id).order('created_at',{ascending:false});
   if(error){modalContent.innerHTML='<p class="muted">Không tải được lịch sử đơn hàng: '+escapeHtml(error.message)+'</p>';return;}
   if(!orders?.length){modalContent.innerHTML='<div class="modal-empty"><span>▤</span><p>Bạn chưa có đơn hàng.</p></div>';return;}
   const {data:items}=await supabase.from('order_items').select('order_id,product_name,quantity,price').in('order_id',orders.map(order=>order.id));
   const itemsByOrder=new Map();
   (items||[]).forEach(item=>itemsByOrder.set(item.order_id,[...(itemsByOrder.get(item.order_id)||[]),item]));
-  modalContent.innerHTML='<div class="order-history">'+orders.map(order=>'<article class="order-history-item"><h3>Đơn '+escapeHtml(order.id)+'</h3><p>'+new Date(order.created_at).toLocaleString('vi-VN')+' · '+escapeHtml(order.status||'pending')+'</p><ul>'+(itemsByOrder.get(order.id)||[]).map(item=>'<li>'+escapeHtml(item.product_name)+' × '+item.quantity+' · '+sbsMoney(item.price)+'</li>').join('')+'</ul><p>Phí vận chuyển: '+sbsMoney(order.shipping_fee)+'</p><p>Thanh toán: '+(order.payment_method==='transfer'?'Chuyển khoản':'Khi nhận hàng')+'</p><strong>'+sbsMoney(order.total_amount)+'</strong></article>').join('')+'</div>';
+  modalContent.innerHTML='<div class="order-history">'+orders.map(order=>'<article class="order-history-item"><h3>Đơn '+escapeHtml(order.id)+'</h3><p>'+new Date(order.created_at).toLocaleString('vi-VN')+' · '+escapeHtml(order.status||'pending')+'</p><ul>'+(itemsByOrder.get(order.id)||[]).map(item=>'<li>'+escapeHtml(item.product_name)+' × '+item.quantity+' · '+sbsMoney(item.price)+'</li>').join('')+'</ul><p>Tạm tính tiền hàng: '+sbsMoney(order.subtotal||Math.max(0,Number(order.total_amount)-Number(order.shipping_fee)))+'</p><p>Giảm giá ưu đãi'+(order.discount_code?' ('+escapeHtml(order.discount_code)+')':'')+': −'+sbsMoney(order.discount_amount)+'</p><p>Phí vận chuyển: '+sbsMoney(order.shipping_fee)+'</p><p>Thanh toán: '+(order.payment_method==='transfer'?'Chuyển khoản':'Khi nhận hàng')+'</p><strong>'+sbsMoney(order.total_amount)+'</strong></article>').join('')+'</div>';
 }
 async function initializeSupabase() {
   const [sessionResult,blogResult]=await Promise.all([
@@ -202,7 +209,7 @@ async function initializeSupabase() {
 const modalViews = {
   search: ['Tìm kiếm', `<div class="preview-form"><label>Từ khóa<input id="modalSearchInput" placeholder="Tìm kiếm sản phẩm, bài viết..."></label><p class="eyebrow">TỪ KHÓA PHỔ BIẾN</p><div class="search-tags"><button type="button" data-search-tag="Dưỡng ẩm">Dưỡng ẩm</button><button type="button" data-search-tag="Phục hồi">Phục hồi</button><button type="button" data-search-tag="Chống nắng">Chống nắng</button><button type="button" data-search-tag="Da nhạy cảm">Da nhạy cảm</button><button type="button" data-search-tag="Chống lão hóa">Chống lão hóa</button></div></div>`],
   account: ['Tài khoản khách hàng', ''],
-  voucher: ['Mã ưu đãi', `<div class="modal-empty"><span>％</span><p>Ưu đãi sẽ được cập nhật trong thời gian tới.</p></div>`],
+  voucher: ['Mã ưu đãi chào mừng', `<section class="welcome-offer-card"><p class="eyebrow">ƯU ĐÃI CHÀO MỪNG KHÁCH HÀNG MỚI</p><strong class="welcome-offer-code">CHAO30</strong><p>Giảm 30% tiền hàng, tối đa 50.000₫ cho đơn từ 200.000₫.</p><p>Áp dụng cho đơn hàng đầu tiên, 1 lần/tài khoản; không áp dụng trên phí vận chuyển.</p><p class="welcome-offer-expiry">Hạn sử dụng: 14 ngày kể từ ngày tạo tài khoản. Nhập mã tại giỏ hàng hoặc bước thanh toán.</p><button class="btn btn-dark" type="button" data-view="register">Tạo tài khoản để nhận ưu đãi</button></section>`],
   orders: ['Lịch sử đặt hàng', '<p class="muted">Đang tải đơn hàng...</p>'],
   returns: ['Yêu cầu đổi trả', `<div class="preview-form"><p class="muted">Khu vực gửi yêu cầu đổi trả sẽ được cập nhật khi website triển khai chính thức.</p><label>Mã đơn hàng<input placeholder="Nhập mã đơn hàng"></label><label>Nội dung yêu cầu<textarea rows="3" placeholder="Mô tả yêu cầu của bạn"></textarea></label><button class="btn btn-dark" type="button">Gửi yêu cầu</button><small>Biểu mẫu minh họa, chưa gửi hoặc lưu thông tin.</small></div>`],
   login: ['Đăng nhập', `<form class="preview-form" data-auth-form="login"><label>Email<input name="email" type="email" autocomplete="email" required placeholder="email@example.com"></label><label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="btn btn-dark" type="submit">Đăng nhập</button><p class="muted" data-auth-message></p><button type="button" class="text-link" data-view="forgotPassword">Quên mật khẩu?</button><button type="button" class="text-link" data-view="register">Tạo tài khoản</button></form>`],
@@ -385,8 +392,14 @@ document.addEventListener('submit',async event=>{
         const {error:profileError}=await supabase.from('profiles').upsert({id:data.user.id,full_name:fullName,phone},{onConflict:'id'});
         if(profileError)throw profileError;
       }
-      if(data.session){authUser=data.user;await loadProfile(authUser);renderAccountMenu();}
-      else message.textContent='Đã tạo tài khoản. Hãy xác nhận email rồi đăng nhập.';
+      const expiry=data.user?.created_at?new Date(new Date(data.user.created_at).getTime()+14*24*60*60*1000).toISOString():null;
+      if(data.session){
+        authUser=data.user;await loadProfile(authUser);
+        modalTitle.textContent='Chào mừng đến SKIN BY SARA';
+        modalContent.innerHTML=sbsWelcomeOfferMarkup(expiry);
+      }else{
+        message.innerHTML='Đã tạo tài khoản. Hãy xác nhận email rồi đăng nhập.'+sbsWelcomeOfferMarkup(expiry,true);
+      }
     }else if(form.dataset.authForm==='forgot'){
       const email=String(values.email||'').trim().toLowerCase();
       const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:new URL('/index.html',location.origin).href});
@@ -1004,13 +1017,136 @@ function sbsToggleWish(id){
  if(sbsWishlist.has(id))sbsWishlist.delete(id);else sbsWishlist.add(id);
  sbsRender();
 }
+const SBS_WELCOME_CODE='CHAO30';
+let sbsAppliedPromoCode='',sbsPromoInputValue='',sbsPromoValidated=false,sbsPromoExpiresAt=null,sbsPromoMessage='',sbsPromoMessageType='info',sbsPromoRequestId=0;
+function sbsItemsSubtotal(items){return items.reduce((sum,item)=>sum+Number(item.price||0)*Number(item.qty||0),0);}
+function sbsItemsHaveUnknownPrice(items){return items.some(item=>item.price==null||!Number.isFinite(Number(item.price)));}
+function sbsPromoMarkup(){
+ const expiry=sbsPromoExpiresAt?new Date(sbsPromoExpiresAt).toLocaleString('vi-VN'):'14 ngày kể từ ngày tạo tài khoản';
+ const message=sbsPromoMessage||(authUser?'Nhập mã CHAO30 và chọn Áp dụng để kiểm tra điều kiện.':'Đăng nhập để áp dụng mã. Giảm 30%, tối đa 50.000₫ cho đơn từ 200.000₫.');
+ return '<div class="welcome-promo"><label>Mã ưu đãi chào mừng<input type="text" data-promo-code maxlength="32" autocomplete="off" placeholder="Nhập mã ưu đãi" value="'+escapeHtml(sbsPromoInputValue||sbsAppliedPromoCode)+'"></label><button type="button" class="btn btn-outline" data-promo-apply>Áp dụng</button><p class="welcome-promo-message'+(sbsPromoMessageType==='error'?' is-error':'')+'" data-promo-message role="status" aria-live="polite">'+escapeHtml(message)+'</p><small>CHAO30 · giảm 30% tối đa 50.000₫ · đơn tối thiểu 200.000₫ · hạn đến '+escapeHtml(expiry)+'. Chỉ áp dụng đơn đầu tiên, 1 lần/tài khoản; không tính phí vận chuyển.</small></div>';
+}
+function sbsPromoReason(response,subtotal){
+ const reasons={
+  not_authenticated:'Vui lòng đăng nhập để sử dụng mã ưu đãi.',
+  account_not_found:'Không xác minh được tài khoản. Vui lòng đăng nhập lại.',
+  expired:'Mã ưu đãi đã hết hạn sau 14 ngày kể từ khi tạo tài khoản.',
+  already_used:'Mã ưu đãi chỉ áp dụng cho đơn hàng đầu tiên của tài khoản.'
+ };
+ let text=reasons[response.reason]||'';
+ if(response.reason==='minimum_not_met'||Number(response.amount_missing)>0){
+  const missing=Math.max(0,200000-subtotal);
+  text=(text?text+' ':'')+'Đơn hàng cần tối thiểu 200.000₫ tiền hàng; còn thiếu '+sbsMoney(missing)+'.';
+ }
+ return text||'Mã ưu đãi chưa đủ điều kiện áp dụng.';
+}
+function sbsUpdatePromoTotals(subtotal,unknown){
+ const discount=sbsPromoValidated&&sbsAppliedPromoCode&&subtotal>=200000?Math.min(Math.round(subtotal*.30),50000):0;
+ const shippingFee=subtotal>=500000?0:30000,total=Math.max(0,subtotal-discount)+shippingFee;
+ const subtotalEl=modalContent.querySelector('[data-promo-subtotal]');
+ const discountEl=modalContent.querySelector('[data-promo-discount]');
+ const codeEl=modalContent.querySelector('[data-promo-code-label]');
+ const shippingEl=modalContent.querySelector('[data-promo-shipping]');
+ const totalEl=modalContent.querySelector('[data-promo-total]');
+ if(subtotalEl)subtotalEl.textContent=unknown?'Cần xác nhận giá':sbsMoney(subtotal);
+ if(discountEl)discountEl.textContent=unknown?'—':sbsMoney(discount);
+ if(codeEl)codeEl.textContent=discount?' ('+sbsAppliedPromoCode+')':'';
+ if(shippingEl)shippingEl.textContent=unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee);
+ if(totalEl)totalEl.textContent=unknown?'Cần xác nhận giá':sbsMoney(total);
+}
+function sbsSetPromoMessage(message,isError=false){
+ sbsPromoMessage=message;sbsPromoMessageType=isError?'error':'info';
+ const messageEl=modalContent.querySelector('[data-promo-message]');
+ if(messageEl){messageEl.textContent=message;messageEl.classList.toggle('is-error',isError);}
+}
+async function sbsRefreshWelcomeOffer(subtotal){
+ const requestId=++sbsPromoRequestId;
+ const activeItems=modalContent.querySelector('#checkoutForm')?sbsCheckoutItems:sbsCart;
+ if(sbsItemsHaveUnknownPrice(activeItems)){
+  sbsPromoValidated=false;sbsAppliedPromoCode='';
+  sbsSetPromoMessage('Chưa thể xác minh ưu đãi vì giá một hoặc nhiều sản phẩm cần được xác nhận.',true);
+  sbsUpdatePromoTotals(subtotal,true);
+  return;
+ }
+ if(!authUser){
+  sbsPromoValidated=false;sbsAppliedPromoCode='';
+  const missing=Math.max(0,200000-subtotal);
+  sbsSetPromoMessage('Vui lòng đăng nhập để sử dụng mã.'+(missing?' Đơn từ 200.000₫ tiền hàng; còn thiếu '+sbsMoney(missing)+'.':''));
+  sbsUpdatePromoTotals(subtotal,false);
+  return;
+ }
+ try{
+  const {data,error}=await supabase.rpc('sbs_welcome_offer_status',{p_subtotal:subtotal});
+  if(error)throw error;
+  if(requestId!==sbsPromoRequestId)return;
+  sbsPromoExpiresAt=data.expires_at||null;
+  if(data.eligible){
+   sbsPromoValidated=Boolean(sbsAppliedPromoCode);
+   sbsSetPromoMessage(sbsAppliedPromoCode?'Mã '+sbsAppliedPromoCode+' đã được áp dụng. Giảm '+sbsMoney(data.discount_amount)+'.':'Mã CHAO30 đủ điều kiện. Nhập mã và chọn Áp dụng để dùng ưu đãi.');
+  }else{
+   sbsPromoValidated=false;sbsAppliedPromoCode='';
+   sbsSetPromoMessage(sbsPromoReason(data,subtotal),data.reason!=='minimum_not_met');
+  }
+  sbsUpdatePromoTotals(subtotal,false);
+  const expiryEl=modalContent.querySelector('.welcome-promo small');
+  if(expiryEl)expiryEl.textContent='CHAO30 · giảm 30% tối đa 50.000₫ · đơn tối thiểu 200.000₫ · hạn đến '+(sbsPromoExpiresAt?new Date(sbsPromoExpiresAt).toLocaleString('vi-VN'):'14 ngày kể từ ngày tạo tài khoản')+'. Chỉ áp dụng đơn đầu tiên, 1 lần/tài khoản; không tính phí vận chuyển.';
+ }catch(error){
+  if(requestId!==sbsPromoRequestId)return;
+  console.error('Không kiểm tra được ưu đãi chào mừng:',error);
+  sbsPromoValidated=false;sbsAppliedPromoCode='';
+  sbsSetPromoMessage('Không thể xác minh ưu đãi lúc này. Vui lòng thử lại sau.',true);
+  sbsUpdatePromoTotals(subtotal,false);
+ }
+}
+async function sbsApplyWelcomeOffer(){
+ const requestId=++sbsPromoRequestId;
+ const input=modalContent.querySelector('[data-promo-code]');
+ const entered=String(input?.value||'').trim().toUpperCase();
+ const items=modalContent.querySelector('#checkoutForm')?sbsCheckoutItems:sbsCart;
+ const subtotal=sbsItemsSubtotal(items),unknown=sbsItemsHaveUnknownPrice(items);
+ sbsPromoInputValue=entered;
+ if(!entered){sbsAppliedPromoCode='';sbsPromoValidated=false;sbsSetPromoMessage('Nhập mã ưu đãi CHAO30 để kiểm tra.');sbsUpdatePromoTotals(subtotal,unknown);return;}
+ if(entered!==SBS_WELCOME_CODE){sbsAppliedPromoCode='';sbsPromoValidated=false;sbsSetPromoMessage('Mã ưu đãi không hợp lệ. Vui lòng kiểm tra lại mã CHAO30.',true);sbsUpdatePromoTotals(subtotal,unknown);return;}
+ if(unknown){sbsAppliedPromoCode='';sbsPromoValidated=false;sbsSetPromoMessage('Chưa thể áp dụng ưu đãi vì giá một hoặc nhiều sản phẩm cần được xác nhận.',true);sbsUpdatePromoTotals(subtotal,true);return;}
+ if(!authUser){
+  sbsAppliedPromoCode='';sbsPromoValidated=false;
+  const missing=Math.max(0,200000-subtotal);
+  sbsSetPromoMessage('Vui lòng đăng nhập để sử dụng mã.'+(missing?' Đơn từ 200.000₫ tiền hàng; còn thiếu '+sbsMoney(missing)+'.':''));
+  sbsUpdatePromoTotals(subtotal,false);return;
+ }
+ const button=modalContent.querySelector('[data-promo-apply]');
+ if(button)button.disabled=true;
+ try{
+  const {data,error}=await supabase.rpc('sbs_welcome_offer_status',{p_subtotal:subtotal});
+  if(error)throw error;
+  if(requestId!==sbsPromoRequestId)return;
+  sbsPromoExpiresAt=data.expires_at||null;
+  if(!data.eligible){
+   sbsAppliedPromoCode='';sbsPromoValidated=false;
+   sbsSetPromoMessage(sbsPromoReason(data,subtotal),data.reason!=='minimum_not_met');
+  }else{
+   sbsAppliedPromoCode=SBS_WELCOME_CODE;sbsPromoValidated=true;
+   sbsSetPromoMessage('Mã CHAO30 đã áp dụng: giảm '+sbsMoney(data.discount_amount)+'.');
+  }
+  sbsUpdatePromoTotals(subtotal,false);
+  const expiryEl=modalContent.querySelector('.welcome-promo small');
+  if(expiryEl)expiryEl.textContent='CHAO30 · giảm 30% tối đa 50.000₫ · đơn tối thiểu 200.000₫ · hạn đến '+(sbsPromoExpiresAt?new Date(sbsPromoExpiresAt).toLocaleString('vi-VN'):'14 ngày kể từ ngày tạo tài khoản')+'. Chỉ áp dụng đơn đầu tiên, 1 lần/tài khoản; không tính phí vận chuyển.';
+ }catch(error){
+  if(requestId!==sbsPromoRequestId)return;
+  console.error('Không kiểm tra được ưu đãi chào mừng:',error);
+  sbsAppliedPromoCode='';sbsPromoValidated=false;
+  sbsSetPromoMessage('Không thể xác minh ưu đãi: '+(error.message||'vui lòng thử lại sau.'),true);
+  sbsUpdatePromoTotals(subtotal,false);
+ }finally{if(button)button.disabled=false;}
+}
 function sbsShowCart(){
  showModal();
  modalBackdrop.classList.remove('product-modal-open');$('.modal').classList.remove('blog-article-modal','checkout-modal');modalTitle.textContent='Giỏ hàng';
  if(!sbsCart.length){modalContent.innerHTML='<div class="modal-empty"><span>♡</span><p>Giỏ hàng của bạn hiện đang trống.</p><button type="button" class="btn btn-outline" data-navigate-products>Tiếp tục khám phá</button></div>';return;}
- const total=sbsCart.reduce((sum,p)=>sum+(p.price||0)*p.qty,0),unknown=sbsCart.some(p=>p.price==null);
+ const subtotal=sbsItemsSubtotal(sbsCart),unknown=sbsItemsHaveUnknownPrice(sbsCart),shippingFee=subtotal>=500000?0:30000;
  const lines=sbsCart.map(p=>'<div class="cart-line"><img src="'+p.img+'" alt=""><div><strong>'+p.name+'</strong><small>'+p.priceText+' · SL: '+p.qty+'</small></div><button type="button" data-cart-remove="'+p.id+'">Xóa</button></div>').join('');
- modalContent.innerHTML='<div>'+lines+'</div><div class="cart-total"><span>Tạm tính</span><span>'+(unknown?'Cần xác nhận giá':sbsMoney(total))+'</span></div><p class="muted">Giỏ hàng lưu tạm trong phiên trình duyệt.</p><button type="button" class="checkout-primary" data-checkout-start>Tiến hành đặt hàng →</button>';
+ modalContent.innerHTML='<div>'+lines+'</div>'+sbsPromoMarkup()+'<div class="checkout-total-lines"><div class="checkout-total-row"><span>Tạm tính tiền hàng</span><strong data-promo-subtotal>'+(unknown?'Cần xác nhận giá':sbsMoney(subtotal))+'</strong></div><div class="checkout-total-row"><span>Giảm giá ưu đãi<span data-promo-code-label></span></span><strong data-promo-discount>0₫</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong data-promo-shipping>'+(unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng thanh toán</span><strong data-promo-total>'+(unknown?'Cần xác nhận giá':sbsMoney(subtotal+shippingFee))+'</strong></div></div><p class="muted">Giỏ hàng lưu tạm trong phiên trình duyệt.</p><button type="button" class="checkout-primary" data-checkout-start>Tiến hành đặt hàng →</button>';
+ sbsRefreshWelcomeOffer(subtotal);
 }
 let sbsCheckoutItems=[],sbsCheckoutFromCart=false;
 const SBS_VIETQR_ACCOUNT='101877201352';
@@ -1022,12 +1158,13 @@ function sbsOpenCheckout(items,fromCart){
  if(productDataSource!=='live'||!items.length)return;
  $('.modal').classList.add('checkout-modal');
  sbsCheckoutFromCart=Boolean(fromCart);sbsCheckoutItems=items.map(p=>Object.assign({},p));
- const subtotal=items.reduce((sum,item)=>sum+Number(item.price||0)*Number(item.qty||0),0),unknown=items.some(item=>item.price==null||!Number.isFinite(Number(item.price)));
+ const subtotal=sbsItemsSubtotal(items),unknown=sbsItemsHaveUnknownPrice(items);
  const shippingFee=subtotal>=500000?0:30000,total=subtotal+shippingFee;
  const summary=items.map(p=>'<div class="checkout-item"><img src="'+p.img+'" alt=""><div><strong>'+p.name+'</strong><small>'+p.priceText+' · SL: '+p.qty+'</small></div></div>').join('');
  modalTitle.textContent='Thông tin đặt hàng';
- modalContent.innerHTML='<div class="checkout-layout"><div class="checkout-summary"><p class="eyebrow">ĐƠN HÀNG CỦA BẠN</p>'+summary+'<div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(subtotal))+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(total))+'</strong></div></div><p class="checkout-payment-summary">Đơn từ 500.000₫ miễn phí giao hàng; đơn thấp hơn tạm tính 30.000₫. Giá và tồn kho sẽ được kiểm tra lại khi xác nhận đơn.</p></div><form id="checkoutForm" class="checkout-form"><label>Họ và tên<input name="customerName" autocomplete="name" value="'+escapeHtml(currentProfile?.full_name||'')+'" required minlength="2" maxlength="100" placeholder="Tên người nhận"></label><label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="'+escapeHtml(currentProfile?.phone||'')+'" required pattern="[0-9+(). -]{9,18}" placeholder="09xx xxx xxx"></label><label>Địa chỉ nhận hàng<textarea name="address" autocomplete="street-address" rows="2" required minlength="5" maxlength="300" placeholder="Số nhà, đường, phường/xã, tỉnh/thành">'+escapeHtml(currentProfile?.address||'')+'</textarea></label><fieldset><legend>Phương thức thanh toán</legend><label class="checkout-radio"><input type="radio" name="payment" value="cod" checked><span>Thanh toán khi nhận hàng</span></label><label class="checkout-radio"><input type="radio" name="payment" value="transfer"><span>Chuyển khoản</span></label><small class="checkout-payment-hint" data-payment-hint>Thanh toán cho đơn vị giao hàng khi nhận đơn.</small></fieldset><p class="checkout-demo-note" data-order-message role="status" aria-live="polite"></p><button class="checkout-primary" type="submit" data-checkout-submit'+(unknown?' disabled':'')+'>Xác nhận đặt hàng →</button></form></div>';
+ modalContent.innerHTML='<div class="checkout-layout"><div class="checkout-summary"><p class="eyebrow">ĐƠN HÀNG CỦA BẠN</p>'+summary+sbsPromoMarkup()+'<div class="checkout-total-lines"><div class="checkout-total-row"><span>Tạm tính tiền hàng</span><strong data-promo-subtotal>'+(unknown?'Cần xác nhận':sbsMoney(subtotal))+'</strong></div><div class="checkout-total-row"><span>Giảm giá ưu đãi<span data-promo-code-label></span></span><strong data-promo-discount>0₫</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong data-promo-shipping>'+(unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng thanh toán</span><strong data-promo-total>'+(unknown?'Cần xác nhận':sbsMoney(total))+'</strong></div></div><p class="checkout-payment-summary">Đơn từ 500.000₫ miễn phí giao hàng; đơn thấp hơn tạm tính 30.000₫. Giá và tồn kho sẽ được kiểm tra lại khi xác nhận đơn.</p></div><form id="checkoutForm" class="checkout-form"><label>Họ và tên<input name="customerName" autocomplete="name" value="'+escapeHtml(currentProfile?.full_name||'')+'" required minlength="2" maxlength="100" placeholder="Tên người nhận"></label><label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="'+escapeHtml(currentProfile?.phone||'')+'" required pattern="[0-9+(). -]{9,18}" placeholder="09xx xxx xxx"></label><label>Địa chỉ nhận hàng<textarea name="address" autocomplete="street-address" rows="2" required minlength="5" maxlength="300" placeholder="Số nhà, đường, phường/xã, tỉnh/thành">'+escapeHtml(currentProfile?.address||'')+'</textarea></label><fieldset><legend>Phương thức thanh toán</legend><label class="checkout-radio"><input type="radio" name="payment" value="cod" checked><span>Thanh toán khi nhận hàng</span></label><label class="checkout-radio"><input type="radio" name="payment" value="transfer"><span>Chuyển khoản</span></label><small class="checkout-payment-hint" data-payment-hint>Thanh toán cho đơn vị giao hàng khi nhận đơn.</small></fieldset><p class="checkout-demo-note" data-order-message role="status" aria-live="polite"></p><button class="checkout-primary" type="submit" data-checkout-submit'+(unknown?' disabled':'')+'>Xác nhận đặt hàng →</button></form></div>';
  showModal();
+ sbsRefreshWelcomeOffer(subtotal);
  const paymentHint=modalContent.querySelector('[data-payment-hint]');
  modalContent.querySelector('[name="payment"][value="transfer"]').nextElementSibling.textContent='Chuyển khoản ngân hàng / QR (VietinBank)';
  const walletHint=document.createElement('small');walletHint.className='checkout-payment-hint';walletHint.textContent='Ví điện tử chưa tích hợp cổng xác nhận tự động.';paymentHint.after(walletHint);
@@ -1049,7 +1186,7 @@ async function sbsShowCheckoutConfirmation(form){
  submitButton.textContent='Đang xử lý…';
  try{
   const items=sbsCheckoutItems.map(item=>({product_id:String(item.id),quantity:Number(item.qty)}));
-  const {data:result,error}=await supabase.rpc('sbs_create_order',{p_customer_name:name,p_customer_phone:phone,p_shipping_address:address,p_payment_method:payment,p_items:items});
+  const {data:result,error}=await supabase.rpc('sbs_create_order',{p_customer_name:name,p_customer_phone:phone,p_shipping_address:address,p_payment_method:payment,p_items:items,p_discount_code:sbsPromoValidated?sbsAppliedPromoCode:null});
   if(error)throw error;
   const order=Array.isArray(result)?result[0]:result;
   if(!order||order.order_id==null)throw new Error('Hệ thống chưa trả về mã đơn hàng.');
@@ -1080,7 +1217,8 @@ async function sbsShowCheckoutConfirmation(form){
     <button type="button" class="checkout-primary" data-transfer-confirm${transferTotalIsValid?'':' disabled'}>Tôi đã chuyển khoản</button>
    </section>`:'';
   const paymentText=payment==='transfer'?'Chuyển khoản ngân hàng (VietQR)':'Thanh toán khi nhận hàng';
-  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.order_id)+'</strong></p><div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+sbsMoney(subtotal)+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+sbsMoney(total)+'</strong></div><p>Phương thức thanh toán: '+paymentText+'</p></div>'+transferMarkup+(profileResult.error?'<p class="checkout-payment-summary">Đơn hàng đã được lưu, nhưng thông tin hồ sơ chưa cập nhật được. Vui lòng liên hệ cửa hàng nếu cần chỉnh sửa.</p>':'')+'<button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
+  const discountAmount=Number(order.discount_amount||0),discountCode=order.discount_code||'';
+  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.order_id)+'</strong></p><div class="checkout-total-lines"><div class="checkout-total-row"><span>Tạm tính tiền hàng</span><strong>'+sbsMoney(subtotal)+'</strong></div><div class="checkout-total-row"><span>Giảm giá ưu đãi'+(discountCode?' ('+escapeHtml(discountCode)+')':'')+'</span><strong>'+(discountAmount?'−'+sbsMoney(discountAmount):sbsMoney(0))+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng thanh toán</span><strong>'+sbsMoney(total)+'</strong></div><p>Phương thức thanh toán: '+paymentText+'</p></div>'+transferMarkup+(profileResult.error?'<p class="checkout-payment-summary">Đơn hàng đã được lưu, nhưng thông tin hồ sơ chưa cập nhật được. Vui lòng liên hệ cửa hàng nếu cần chỉnh sửa.</p>':'')+'<button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
   document.getElementById('checkoutThanks').textContent='Cảm ơn '+name;
   const qrImage=modalContent.querySelector('[data-vietqr-image]');
   if(qrImage){
@@ -1090,6 +1228,7 @@ async function sbsShowCheckoutConfirmation(form){
    qrImage.addEventListener('error',()=>{window.clearTimeout(slowLoadTimer);qrStatus.textContent='Không tải được ảnh QR. Hãy dùng nút “Tải / mở ảnh QR” hoặc sao chép thông tin chuyển khoản.';});
   }
   if(sbsCheckoutFromCart)sbsCart.splice(0,sbsCart.length);
+  sbsAppliedPromoCode='';sbsPromoValidated=false;sbsPromoInputValue='';
   sbsUpdateCounts();
  }catch(error){
   console.error(error);
@@ -1097,7 +1236,7 @@ async function sbsShowCheckoutConfirmation(form){
   submitButton.disabled=false;submitButton.textContent='Xác nhận đặt hàng →';
  }
 }
-document.addEventListener('click',e=>{const buy=e.target.closest('[data-buy-now]');if(buy){const p=SBS_PRODUCTS.find(x=>x.id===buy.dataset.buyNow);if(p)sbsOpenCheckout([{...p,qty:1}]);return;}const checkout=e.target.closest('[data-checkout-start]');if(checkout&&sbsCart.length)sbsOpenCheckout(sbsCart,true);});
+document.addEventListener('click',e=>{const apply=e.target.closest('[data-promo-apply]');if(apply){sbsApplyWelcomeOffer();return;}const buy=e.target.closest('[data-buy-now]');if(buy){const p=SBS_PRODUCTS.find(x=>x.id===buy.dataset.buyNow);if(p)sbsOpenCheckout([{...p,qty:1}]);return;}const checkout=e.target.closest('[data-checkout-start]');if(checkout&&sbsCart.length)sbsOpenCheckout(sbsCart,true);});
 document.addEventListener('submit',e=>{if(e.target.id==='checkoutForm'){e.preventDefault();if(e.target.reportValidity())sbsShowCheckoutConfirmation(e.target);}});
 document.addEventListener('click',async event=>{
  const downloadButton=event.target.closest('[data-download-vietqr]');

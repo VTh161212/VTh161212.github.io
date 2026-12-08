@@ -663,6 +663,20 @@ button:hover,.btn:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(13
 .product-grid{align-items:stretch}
 .product-card{height:100%}
 .product-info{min-width:0}
+
+.welcome-offer-card{margin-top:16px;padding:18px;border:1px solid #e8cbd5;background:#fff7fa;text-align:left}
+.welcome-offer-card .eyebrow{margin-bottom:7px}
+.welcome-offer-code{display:block;color:#8f4963;font-size:23px;letter-spacing:2px}
+.welcome-offer-card p:not(.eyebrow){margin:7px 0;color:#705e66;font-size:11px}
+.welcome-offer-card .welcome-offer-expiry{padding-top:7px;border-top:1px solid #efdde3}
+.welcome-promo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;margin:15px 0;padding:14px;border:1px solid #ead5dd;background:#fffafb}
+.welcome-promo label{display:grid;gap:5px;color:#705e66;font-size:10px;font-weight:600}
+.welcome-promo input{width:100%;min-width:0;padding:9px 10px;border:1px solid #e6d3da;background:#fff;color:#392a30}
+.welcome-promo>.btn{align-self:end;min-height:38px;padding:8px 13px;font-size:10px}
+.welcome-promo-message,.welcome-promo>small{grid-column:1/-1;margin:0;color:#705e66;font-size:10px;line-height:1.55}
+.welcome-promo-message.is-error{color:#a12746}
+.welcome-promo button:disabled{opacity:.55;cursor:wait}
+@media(max-width:600px){.welcome-promo{grid-template-columns:1fr}.welcome-promo>.btn{justify-self:start}}
 .product-title{min-height:2.7em;line-height:1.35;overflow-wrap:anywhere}
 .product-price-row{margin-top:auto}
 .product-card-actions{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
