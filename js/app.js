@@ -912,6 +912,13 @@ function sbsUpdateCounts(){
   const count=isCart?sbsCart.reduce((n,p)=>n+p.qty,0):sbsWishlist.size;
   if(!badge){badge=document.createElement('i');badge.className='count';el.appendChild(badge);}
   badge.textContent=count;badge.hidden=!count;
+  const previousCount=badge.dataset.count;
+  if(previousCount!==undefined&&previousCount!==String(count)){
+   badge.classList.remove('is-changing');
+   void badge.offsetWidth;
+   badge.classList.add('is-changing');
+  }
+  badge.dataset.count=String(count);
  });
 }
 function sbsRender(){
