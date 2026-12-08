@@ -1,4 +1,5 @@
 import { supabase } from './supabase-client.js';
+import { sbsTransferDescription } from './payment-utils.js';
 
 const loginSection=document.getElementById('adminLogin');
 const dashboard=document.getElementById('adminDashboard');
@@ -39,9 +40,9 @@ async function loadProducts(){
   productRows.innerHTML=products.map(product=>'<tr><td>'+escapeHtml(product.name)+'</td><td>'+escapeHtml(product.category||'')+'</td><td>'+money(product.price)+'</td><td>'+Number(product.stock||0)+'</td><td><button type="button" data-edit-product="'+escapeHtml(product.id)+'">Sửa</button><button type="button" data-delete-product="'+escapeHtml(product.id)+'">Xóa</button></td></tr>').join('');
 }
 async function loadOrders(){
-  const {data,error}=await supabase.from('orders').select('id,customer_name,customer_phone,total_amount,shipping_fee,status,created_at').order('created_at',{ascending:false});
+  const {data,error}=await supabase.from('orders').select('id,customer_name,customer_phone,total_amount,shipping_fee,payment_method,status,created_at').order('created_at',{ascending:false});
   if(error){setMessage(error.message,true);return;}
-  orderRows.innerHTML=(data||[]).map(order=>'<tr><td>'+escapeHtml(order.id)+'</td><td>'+escapeHtml(order.customer_name)+'</td><td>'+escapeHtml(order.customer_phone)+'</td><td>'+money(order.shipping_fee)+'</td><td>'+money(order.total_amount)+'</td><td>'+escapeHtml(order.status||'pending')+'</td><td><select data-order-status="'+escapeHtml(order.id)+'">'+statusOptions.map(status=>'<option value="'+status+'"'+(status===order.status?' selected':'')+'>'+status+'</option>').join('')+'</select><button type="button" data-update-order="'+escapeHtml(order.id)+'">Lưu</button></td></tr>').join('');
+  orderRows.innerHTML=(data||[]).map(order=>'<tr><td>'+escapeHtml(order.id)+'</td><td>'+escapeHtml(order.customer_name)+'</td><td>'+escapeHtml(order.customer_phone)+'</td><td>'+money(order.shipping_fee)+'</td><td>'+money(order.total_amount)+'</td><td>'+escapeHtml(order.payment_method==='transfer'?'Chuyển khoản VietQR':'COD')+'</td><td>'+(order.payment_method==='transfer'?'<strong>'+escapeHtml(sbsTransferDescription(order.id))+'</strong>':'—')+'</td><td>'+escapeHtml(order.status||'pending')+'</td><td><select data-order-status="'+escapeHtml(order.id)+'">'+statusOptions.map(status=>'<option value="'+status+'"'+(status===order.status?' selected':'')+'>'+status+'</option>').join('')+'</select><button type="button" data-update-order="'+escapeHtml(order.id)+'">Lưu</button></td></tr>').join('');
 }
 async function loadBlogs(){
   const {data,error}=await supabase.from('blog_posts').select('id,title,summary,content,cover_image,category,created_at').order('created_at',{ascending:false});

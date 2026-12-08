@@ -1,4 +1,5 @@
 import { supabase } from './supabase-client.js';
+import { sbsTransferDescription } from './payment-utils.js';
 
 const $ = (s, root=document) => root.querySelector(s);
 const nav = $('#mainNav');
@@ -1012,6 +1013,11 @@ function sbsShowCart(){
  modalContent.innerHTML='<div>'+lines+'</div><div class="cart-total"><span>Tạm tính</span><span>'+(unknown?'Cần xác nhận giá':sbsMoney(total))+'</span></div><p class="muted">Giỏ hàng lưu tạm trong phiên trình duyệt.</p><button type="button" class="checkout-primary" data-checkout-start>Tiến hành đặt hàng →</button>';
 }
 let sbsCheckoutItems=[],sbsCheckoutFromCart=false;
+const SBS_VIETQR_ACCOUNT='101877201352';
+const SBS_VIETQR_ACCOUNT_NAME='NGUYEN THI HOAI THUONG';
+function sbsVietQrUrl(amount,info){
+ return 'https://img.vietqr.io/image/ICB-'+SBS_VIETQR_ACCOUNT+'-compact2.png?amount='+amount+'&addInfo='+encodeURIComponent(info)+'&accountName='+encodeURIComponent(SBS_VIETQR_ACCOUNT_NAME);
+}
 function sbsOpenCheckout(items,fromCart){
  if(productDataSource!=='live'||!items.length)return;
  $('.modal').classList.add('checkout-modal');
@@ -1023,8 +1029,10 @@ function sbsOpenCheckout(items,fromCart){
  modalContent.innerHTML='<div class="checkout-layout"><div class="checkout-summary"><p class="eyebrow">ĐƠN HÀNG CỦA BẠN</p>'+summary+'<div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(subtotal))+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(unknown?'Cần xác nhận':shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+(unknown?'Cần xác nhận':sbsMoney(total))+'</strong></div></div><p class="checkout-payment-summary">Đơn từ 500.000₫ miễn phí giao hàng; đơn thấp hơn tạm tính 30.000₫. Giá và tồn kho sẽ được kiểm tra lại khi xác nhận đơn.</p></div><form id="checkoutForm" class="checkout-form"><label>Họ và tên<input name="customerName" autocomplete="name" value="'+escapeHtml(currentProfile?.full_name||'')+'" required minlength="2" maxlength="100" placeholder="Tên người nhận"></label><label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="'+escapeHtml(currentProfile?.phone||'')+'" required pattern="[0-9+(). -]{9,18}" placeholder="09xx xxx xxx"></label><label>Địa chỉ nhận hàng<textarea name="address" autocomplete="street-address" rows="2" required minlength="5" maxlength="300" placeholder="Số nhà, đường, phường/xã, tỉnh/thành">'+escapeHtml(currentProfile?.address||'')+'</textarea></label><fieldset><legend>Phương thức thanh toán</legend><label class="checkout-radio"><input type="radio" name="payment" value="cod" checked><span>Thanh toán khi nhận hàng</span></label><label class="checkout-radio"><input type="radio" name="payment" value="transfer"><span>Chuyển khoản</span></label><small class="checkout-payment-hint" data-payment-hint>Thanh toán cho đơn vị giao hàng khi nhận đơn.</small></fieldset><p class="checkout-demo-note" data-order-message role="status" aria-live="polite"></p><button class="checkout-primary" type="submit" data-checkout-submit'+(unknown?' disabled':'')+'>Xác nhận đặt hàng →</button></form></div>';
  showModal();
  const paymentHint=modalContent.querySelector('[data-payment-hint]');
+ modalContent.querySelector('[name="payment"][value="transfer"]').nextElementSibling.textContent='Chuyển khoản ngân hàng / QR (VietinBank)';
+ const walletHint=document.createElement('small');walletHint.className='checkout-payment-hint';walletHint.textContent='Ví điện tử chưa tích hợp cổng xác nhận tự động.';paymentHint.after(walletHint);
  modalContent.querySelectorAll('[name="payment"]').forEach(input=>input.addEventListener('change',()=>{
-  paymentHint.textContent=input.value==='transfer'?'Cửa hàng sẽ hướng dẫn chuyển khoản sau khi xác nhận đơn; chưa tích hợp mã QR.':'Thanh toán cho đơn vị giao hàng khi nhận đơn.';
+  paymentHint.textContent=input.value==='transfer'?'Thanh toán bằng VietQR. Mã QR chính thức và nội dung chuyển khoản sẽ hiển thị sau khi đơn hàng được tạo. Ví điện tử chưa tích hợp xác nhận tự động.':'Thanh toán cho đơn vị giao hàng khi nhận đơn.';
  }));
 }
 async function sbsShowCheckoutConfirmation(form){
@@ -1049,9 +1057,38 @@ async function sbsShowCheckoutConfirmation(form){
   if(profileResult.error)console.error('Đơn đã tạo nhưng chưa cập nhật được hồ sơ khách hàng:',profileResult.error.message);
   modalTitle.textContent='Đặt hàng thành công';
   const subtotal=Number(order.subtotal),shippingFee=Number(order.shipping_fee),total=Number(order.total_amount);
-  const paymentText=payment==='transfer'?'Chuyển khoản':'Thanh toán khi nhận hàng';
-  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.order_id)+'</strong></p><div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+sbsMoney(subtotal)+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+sbsMoney(total)+'</strong></div><p>Phương thức thanh toán: '+paymentText+'</p></div>'+(profileResult.error?'<p class="checkout-payment-summary">Đơn hàng đã được lưu, nhưng thông tin hồ sơ chưa cập nhật được. Vui lòng liên hệ cửa hàng nếu cần chỉnh sửa.</p>':'')+'<button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
+  const transferInfo=sbsTransferDescription(order.order_id),transferTotalIsValid=Number.isSafeInteger(total)&&total>=0;
+  const transferQrUrl=transferTotalIsValid?sbsVietQrUrl(total,transferInfo):'';
+  const transferFileName='vietqr-SBS-DH'+String(order.order_id).replace(/[^a-zA-Z0-9_-]/g,'')+'.png';
+  const transferMarkup=payment==='transfer'?`
+   <section class="vietqr-payment" aria-labelledby="vietqrTitle">
+    <h3 id="vietqrTitle">Thanh toán chuyển khoản</h3>
+    <div class="vietqr-image-wrap">
+     ${transferTotalIsValid?'<img class="vietqr-image" data-vietqr-image src="'+escapeHtml(transferQrUrl)+'" alt="Mã QR VietinBank cho đơn '+escapeHtml(order.order_id)+'" hidden>':''}
+     <p class="vietqr-image-status" data-vietqr-image-status role="status">${transferTotalIsValid?'Đang tải mã QR...':'Không nhận được tổng tiền hợp lệ. Vui lòng liên hệ cửa hàng trước khi chuyển khoản.'}</p>
+    </div>
+    <div class="vietqr-details">
+     <p><span>Ngân hàng</span><strong>VietinBank</strong></p>
+     <p><span>Số tài khoản</span><strong>${SBS_VIETQR_ACCOUNT}</strong><button type="button" data-copy-value="${SBS_VIETQR_ACCOUNT}">Sao chép STK</button></p>
+     <p><span>Chủ tài khoản</span><strong>${SBS_VIETQR_ACCOUNT_NAME}</strong></p>
+     <p><span>Số tiền</span><strong>${transferTotalIsValid?sbsMoney(total):'Chưa xác định'}</strong><button type="button" data-copy-value="${transferTotalIsValid?total:''}"${transferTotalIsValid?'':' disabled'}>Sao chép số tiền</button></p>
+     <p><span>Nội dung chuyển khoản</span><strong>${escapeHtml(transferInfo)}</strong><button type="button" data-copy-value="${escapeHtml(transferInfo)}">Sao chép nội dung</button></p>
+    </div>
+    ${transferTotalIsValid?'<button type="button" class="vietqr-download" data-download-vietqr data-vietqr-url="'+escapeHtml(transferQrUrl)+'" data-file-name="'+escapeHtml(transferFileName)+'">Tải ảnh QR</button><a class="vietqr-open" href="'+escapeHtml(transferQrUrl)+'" target="_blank" rel="noopener noreferrer">Mở ảnh QR nếu tải không được</a>':''}
+    <p class="vietqr-payment-note">Đơn hàng chỉ được xác nhận đã thanh toán sau khi cửa hàng đối chiếu giao dịch ngân hàng.</p>
+    <p class="vietqr-feedback" data-payment-feedback role="status" aria-live="polite"></p>
+    <button type="button" class="checkout-primary" data-transfer-confirm${transferTotalIsValid?'':' disabled'}>Tôi đã chuyển khoản</button>
+   </section>`:'';
+  const paymentText=payment==='transfer'?'Chuyển khoản ngân hàng (VietQR)':'Thanh toán khi nhận hàng';
+  modalContent.innerHTML='<div class="checkout-success"><span class="checkout-success-icon">✓</span><p class="eyebrow">ĐƠN HÀNG ĐÃ ĐƯỢC GHI NHẬN</p><h3 id="checkoutThanks"></h3><p>Mã đơn: <strong>'+escapeHtml(order.order_id)+'</strong></p><div class="checkout-total-lines"><div class="checkout-total-row"><span>Tiền hàng</span><strong>'+sbsMoney(subtotal)+'</strong></div><div class="checkout-total-row"><span>Phí vận chuyển</span><strong>'+(shippingFee===0?'Miễn phí':sbsMoney(shippingFee))+'</strong></div><div class="checkout-grand-total"><span>Tổng tiền</span><strong>'+sbsMoney(total)+'</strong></div><p>Phương thức thanh toán: '+paymentText+'</p></div>'+transferMarkup+(profileResult.error?'<p class="checkout-payment-summary">Đơn hàng đã được lưu, nhưng thông tin hồ sơ chưa cập nhật được. Vui lòng liên hệ cửa hàng nếu cần chỉnh sửa.</p>':'')+'<button type="button" class="btn btn-outline" data-view="orders">Xem lịch sử đơn hàng</button></div>';
   document.getElementById('checkoutThanks').textContent='Cảm ơn '+name;
+  const qrImage=modalContent.querySelector('[data-vietqr-image]');
+  if(qrImage){
+   const qrStatus=modalContent.querySelector('[data-vietqr-image-status]');
+   const slowLoadTimer=window.setTimeout(()=>{if(qrStatus)qrStatus.textContent='Mã QR đang tải lâu. Bạn có thể dùng nút “Tải / mở ảnh QR” bên dưới.';},4000);
+   qrImage.addEventListener('load',()=>{window.clearTimeout(slowLoadTimer);qrImage.hidden=false;qrStatus.hidden=true;});
+   qrImage.addEventListener('error',()=>{window.clearTimeout(slowLoadTimer);qrStatus.textContent='Không tải được ảnh QR. Hãy dùng nút “Tải / mở ảnh QR” hoặc sao chép thông tin chuyển khoản.';});
+  }
   if(sbsCheckoutFromCart)sbsCart.splice(0,sbsCart.length);
   sbsUpdateCounts();
  }catch(error){
@@ -1062,6 +1099,40 @@ async function sbsShowCheckoutConfirmation(form){
 }
 document.addEventListener('click',e=>{const buy=e.target.closest('[data-buy-now]');if(buy){const p=SBS_PRODUCTS.find(x=>x.id===buy.dataset.buyNow);if(p)sbsOpenCheckout([{...p,qty:1}]);return;}const checkout=e.target.closest('[data-checkout-start]');if(checkout&&sbsCart.length)sbsOpenCheckout(sbsCart,true);});
 document.addEventListener('submit',e=>{if(e.target.id==='checkoutForm'){e.preventDefault();if(e.target.reportValidity())sbsShowCheckoutConfirmation(e.target);}});
+document.addEventListener('click',async event=>{
+ const downloadButton=event.target.closest('[data-download-vietqr]');
+ if(downloadButton){
+  const feedback=modalContent.querySelector('[data-payment-feedback]');
+  try{
+   const response=await fetch(downloadButton.dataset.vietqrUrl);
+   if(!response.ok)throw new Error('Dịch vụ mã QR không thể tải ảnh lúc này.');
+   const imageBlob=await response.blob(),downloadUrl=URL.createObjectURL(imageBlob),downloadLink=document.createElement('a');
+   downloadLink.href=downloadUrl;downloadLink.download=downloadButton.dataset.fileName;document.body.appendChild(downloadLink);downloadLink.click();downloadLink.remove();
+   window.setTimeout(()=>URL.revokeObjectURL(downloadUrl),1000);
+   if(feedback)feedback.textContent='Đã tải ảnh mã QR.';
+  }catch(error){if(feedback)feedback.textContent=(error.message||'Không tải được ảnh QR.')+' Bạn có thể chọn “Mở ảnh QR nếu tải không được” để lưu ảnh thủ công.';}
+  return;
+ }
+ const copyButton=event.target.closest('[data-copy-value]');
+ if(copyButton){
+  const feedback=modalContent.querySelector('[data-payment-feedback]');
+  try{
+   if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(copyButton.dataset.copyValue);
+   else{
+    const temporaryInput=document.createElement('textarea');temporaryInput.value=copyButton.dataset.copyValue;temporaryInput.style.position='fixed';temporaryInput.style.opacity='0';document.body.appendChild(temporaryInput);temporaryInput.select();
+    let copied=false;try{copied=document.execCommand('copy');}finally{temporaryInput.remove();}if(!copied)throw new Error('Trình duyệt không cho phép sao chép.');
+   }
+   if(feedback)feedback.textContent='Đã sao chép vào bộ nhớ tạm.';
+  }catch(error){if(feedback)feedback.textContent=error.message||'Không thể sao chép. Vui lòng chọn và sao chép nội dung thủ công.';}
+  return;
+ }
+ const confirmTransfer=event.target.closest('[data-transfer-confirm]');
+ if(confirmTransfer){
+  confirmTransfer.disabled=true;confirmTransfer.textContent='Đã ghi nhận xác nhận';
+  const feedback=modalContent.querySelector('[data-payment-feedback]');
+  if(feedback)feedback.textContent='Cảm ơn bạn. Cửa hàng sẽ đối chiếu giao dịch ngân hàng; trạng thái chưa được tự động xác nhận thanh toán.';
+ }
+});
 
 function sbsShowWishlist(){
  showModal();
