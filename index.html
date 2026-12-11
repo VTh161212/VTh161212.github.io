@@ -103,12 +103,20 @@
   </header>
 
   <main id="siteMain" aria-live="polite">
-    <section class="sara-hero-video" id="home-video" aria-label="Video giới thiệu sản phẩm">
-      <video class="sara-hero-video__player" autoplay muted loop playsinline preload="metadata">
-        <source src="assets/video/hero-banner.mp4" type="video/mp4">
-        Trình duyệt của bạn không hỗ trợ phát video.
-      </video>
-    </section>
+ <section class="sara-hero-video" id="home-video" aria-label="Video giới thiệu sản phẩm">
+  <video
+    class="sara-hero-video__player"
+    autoplay
+    muted
+    loop
+    playsinline
+    webkit-playsinline
+    preload="auto"
+    poster="assets/skin-by-sara-og.jpg">
+    <source src="assets/video/hero-banner.mp4" type="video/mp4">
+    Trình duyệt của bạn không hỗ trợ phát video.
+  </video>
+</section>
     <section class="hero" id="home">
       <div class="hero-copy">
         <p class="eyebrow">SKIN BY SARA · YOUR SKINCARE EDIT</p>
