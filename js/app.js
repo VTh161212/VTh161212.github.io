@@ -5,10 +5,17 @@ const $ = (s, root=document) => root.querySelector(s);
 const nav = $('#mainNav');
 const menuToggle = $('.menu-toggle');
 const main = $('main');
+const sbsCartToast=document.createElement('div');
+sbsCartToast.className='sbs-cart-toast';
+sbsCartToast.setAttribute('role','status');
+sbsCartToast.setAttribute('aria-live','polite');
+sbsCartToast.setAttribute('aria-atomic','true');
+document.body.appendChild(sbsCartToast);
+let sbsCartToastTimer=null;
 
 // Tách nội dung thành các trang độc lập: chỉ trang đang chọn được hiển thị.
 const pageDefinitions = {
-  home: ['home', 'brand-marquee', 'trust-pillars', 'need-finder', 'featured-home', 'home-video', 'routine-guide'],
+  home: ['home-video', 'home', 'brand-marquee', 'trust-pillars', 'need-finder', 'featured-home', 'routine-guide'],
   products: ['products'],
   collections: ['collections'],
   brands: ['brands'],
@@ -33,6 +40,10 @@ Object.entries(pageDefinitions).forEach(([pageName, sectionIds]) => {
 const navLinks = [...nav.querySelectorAll('.nav-link')];
 const navRouteLinks = [...nav.querySelectorAll('a[href^="#"]')];
 const megaMenuToggles = [...nav.querySelectorAll('.mega-menu-toggle')];
+let lastNavInputWasPointer = false;
+nav.addEventListener('pointerdown', event => {
+  lastNavInputWasPointer = event.pointerType === 'mouse';
+});
 function closeMegaMenus() {
   megaMenuToggles.forEach(toggle => {
     toggle.setAttribute('aria-expanded', 'false');
@@ -45,6 +56,12 @@ function setActiveNav(pageName) {
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
+  });
+}
+function sbsScrollToTop() {
+  window.scrollTo({
+    top: 0,
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
   });
 }
 function showPage(pageName, updateAddress = true) {
@@ -61,7 +78,7 @@ function showPage(pageName, updateAddress = true) {
   if (updateAddress && location.hash !== `#${pageName}`) {
     history.pushState({page: pageName}, '', `#${pageName}`);
   }
-  window.scrollTo({top: 0, behavior: 'smooth'});
+  sbsScrollToTop();
   document.dispatchEvent(new Event('sbs:page-shown'));
 }
 menuToggle.addEventListener('click', () => {
@@ -75,6 +92,15 @@ megaMenuToggles.forEach(toggle => toggle.addEventListener('click', () => {
   closeMegaMenus();
   toggle.setAttribute('aria-expanded', String(open));
   item?.classList.toggle('is-mega-open', open);
+}));
+nav.querySelectorAll('.nav-item--has-mega').forEach(item => item.addEventListener('pointerleave', event => {
+  if (event.pointerType !== 'mouse' || window.innerWidth <= 980) return;
+  const toggle = item.querySelector('.mega-menu-toggle');
+  if (toggle?.getAttribute('aria-expanded') === 'true') {
+    toggle.setAttribute('aria-expanded', 'false');
+    item.classList.remove('is-mega-open');
+  }
+  if (lastNavInputWasPointer && item.contains(document.activeElement)) document.activeElement.blur();
 }));
 navRouteLinks.forEach(link => link.addEventListener('click', event => {
   event.preventDefault();
@@ -129,6 +155,7 @@ if(announcementMessage){
 
 // Keyboard and outside-click behavior for responsive navigation.
 document.addEventListener('keydown', event => {
+  if (event.key === 'Tab' || event.key.startsWith('Arrow')) lastNavInputWasPointer = false;
   if (event.key !== 'Escape') return;
   const openMegaToggle = megaMenuToggles.find(toggle => toggle.getAttribute('aria-expanded') === 'true');
   if (openMegaToggle) {
@@ -143,6 +170,11 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('click', event => {
+  if (!event.target.closest('.nav-item--has-mega')) {
+    closeMegaMenus();
+    const focusedMegaItem = nav.querySelector('.nav-item--has-mega:focus-within');
+    if (focusedMegaItem?.contains(document.activeElement)) document.activeElement.blur();
+  }
   if (window.innerWidth <= 980 && nav.classList.contains('open') &&
       !nav.contains(event.target) && !menuToggle.contains(event.target)) {
     nav.classList.remove('open');
@@ -573,6 +605,8 @@ document.querySelectorAll('.quick-chips button').forEach(button=>button.addEvent
 let SBS_PRODUCTS = [];
 let productDataSource = 'sample';
 const heroProductImage=document.getElementById('heroProductImage');
+const heroProductCaption=document.getElementById('heroProductCaption');
+const heroProductArt=document.querySelector('.hero-product-art');
 const homeCarousel=document.getElementById('homeCarousel');
 const homeProductGrid=document.getElementById('homeProductGrid');
 const gentleMotionQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -580,12 +614,49 @@ let homeFeaturedIds=[];
 const homeCarouselProgress=document.getElementById('homeCarouselProgress'),homeCarouselLabel=document.getElementById('homeCarouselLabel');
 let homeCarouselIndex=0,homeCarouselTimer=null,homeCarouselResetTimer=null,homeCarouselRenderedCount=0,homeCarouselHovered=false;
 function homeCarouselVisibleCount(){return window.matchMedia('(max-width:560px)').matches?1:window.matchMedia('(max-width:950px)').matches?2:4}
+function sbsProductOriginalPrice(product){
+ const currentPrice=Number(product.price);
+ if(product.price==null||!Number.isFinite(currentPrice))return null;
+ const candidates=[product.originalPrice,product.original_price,product.compareAtPrice,product.compare_at_price,product.regularPrice,product.regular_price];
+ for(const candidate of candidates){
+  if(candidate==null||candidate==='')continue;
+  const amount=Number(candidate);
+  if(Number.isFinite(amount)&&amount>currentPrice)return amount;
+ }
+ return null;
+}
+function sbsProductPriceMarkup(product,priceClass){
+ const originalPrice=sbsProductOriginalPrice(product);
+ const currentPriceClass=priceClass+(originalPrice===null?'':' '+priceClass+'--sale');
+ return '<span class="product-price-stack"><span class="'+currentPriceClass+'">'+product.priceText+'</span>'+
+  (originalPrice===null?'':'<del class="product-price-original">'+sbsMoney(originalPrice)+'</del>')+'</span>';
+}
+function sbsProductBadgeMarkup(product){
+ const values=[];
+ ['badge','badges','label','labels','status','statuses','productStatus','product_status','tag','tags'].forEach(key=>{
+  const value=product[key];
+  if(Array.isArray(value))values.push(...value);
+  else if(typeof value==='string')values.push(value);
+ });
+ const statuses=new Set(values.map(value=>String(value).trim().toLocaleLowerCase('en').replace(/[_-]+/g,' ').replace(/\s+/g,' ')));
+ const flagEnabled=keys=>keys.some(key=>[true,1,'true','1','yes','on'].includes(typeof product[key]==='string'?product[key].trim().toLocaleLowerCase('en'):product[key]));
+ const hasStatus=values=>values.some(value=>statuses.has(value));
+ const badgeDefinitions=[
+  {label:'Best Seller',className:'best-seller',statuses:['best seller','bestseller'],flags:['isBestSeller','bestSeller','is_best_seller']},
+  {label:'New Arrival',className:'new-arrival',statuses:['new arrival','new','new product'],flags:['isNewArrival','newArrival','is_new_arrival']},
+  {label:'Hot Deal',className:'hot-deal',statuses:['hot deal','sale','on sale','discount'],flags:['isHotDeal','hotDeal','is_hot_deal']}
+ ];
+ const badges=badgeDefinitions.filter(badge=>hasStatus(badge.statuses)||flagEnabled(badge.flags));
+ if(sbsProductOriginalPrice(product)!==null&&!badges.some(badge=>badge.className==='hot-deal'))badges.push(badgeDefinitions[2]);
+ return badges.length?'<div class="product-badges" role="list" aria-label="Nhãn sản phẩm">'+badges.map(badge=>'<span class="product-badge product-badge--'+badge.className+'" role="listitem">'+badge.label+'</span>').join('')+'</div>':'';
+}
 function homeCarouselCardMarkup(id,isClone=false,staggerIndex=0){
  const product=SBS_PRODUCTS.find(item=>item.id===id);if(!product)return '';
  const hidden=isClone?' aria-hidden="true"':'',tabindex=isClone?' tabindex="-1"':'';
  const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
  const stagger=isClone?'':' data-reveal-delay="'+Math.min(staggerIndex,7)*80+'"';
- return '<article class="home-product-card"'+hidden+stagger+'><div class="home-product-media"><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><span class="home-product-image-frame"><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></span></button><button type="button" class="product-heart" data-product-heart="'+product.id+'" aria-label="'+(sbsWishlist.has(String(product.id))?'Bỏ yêu thích ':'Thêm vào yêu thích ')+product.name+'" aria-pressed="'+sbsWishlist.has(String(product.id))+'"'+tabindex+'>'+(sbsWishlist.has(String(product.id))?'♥':'♡')+'</button></div><div class="home-product-info"><span class="home-product-category">'+product.cat+'</span><button class="home-product-title" type="button" data-home-detail="'+product.id+'"'+tabindex+'><h3>'+product.name+'</h3></button><div class="home-product-bottom"><span class="home-product-price">'+product.priceText+'</span><span class="home-product-actions"><button class="home-product-add" type="button" data-product-add="'+product.id+'"'+tabindex+purchaseDisabled+'>Thêm vào giỏ</button></span></div></div></article>';
+ const badges=sbsProductBadgeMarkup(product);
+ return '<article class="home-product-card"'+hidden+stagger+'><div class="home-product-media"><button type="button" class="home-product-image-button" data-home-detail="'+product.id+'" aria-label="Xem '+product.name+'"'+tabindex+'><span class="home-product-image-frame"><img src="'+product.img+'" alt="'+product.name+'" loading="lazy"></span></button>'+badges+'<button type="button" class="product-heart" data-product-heart="'+product.id+'" aria-label="'+(sbsWishlist.has(String(product.id))?'Bỏ yêu thích ':'Thêm vào yêu thích ')+product.name+'" aria-pressed="'+sbsWishlist.has(String(product.id))+'"'+tabindex+'>'+(sbsWishlist.has(String(product.id))?'♥':'♡')+'</button><button type="button" class="product-quick-view" data-home-detail="'+product.id+'" aria-label="Xem nhanh '+product.name+'"'+tabindex+'>Xem nhanh <span aria-hidden="true">↗</span></button></div><div class="home-product-info"><span class="home-product-category">'+product.cat+'</span><h3 class="home-product-title"><button class="home-product-title-link" type="button" data-home-detail="'+product.id+'"'+tabindex+'>'+product.name+'</button></h3><div class="home-product-bottom">'+sbsProductPriceMarkup(product,'home-product-price')+'<span class="home-product-actions"><button class="home-product-add" type="button" data-product-add="'+product.id+'"'+tabindex+purchaseDisabled+'>Thêm vào giỏ</button></span></div></div></article>';
 }
 function updateHomeCarousel(){
  if(!homeProductGrid)return;
@@ -675,8 +746,30 @@ homeProductGrid?.addEventListener('click',event=>{
  if(button)sbsToggleWish(button.dataset.productHeart);
 });
 
-let gentleMotionObserver=null;
+let gentleMotionObserver=null,gentleMotionFailsafeTimer=null;
+function syncLazyImageLoading(root=document){
+ root.querySelectorAll('img[loading="lazy"]').forEach(image=>{
+  image.classList.toggle('is-image-loading',!image.complete);
+ });
+}
+function clearLazyImageLoading(event){
+ const image=event.target;
+ if(image instanceof HTMLImageElement&&image.loading==='lazy')image.classList.remove('is-image-loading');
+}
+document.addEventListener('load',clearLazyImageLoading,true);
+document.addEventListener('error',clearLazyImageLoading,true);
+function animateContentUpdate(element){
+ if(!element||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ element.classList.remove('is-updating');
+ void element.offsetWidth;
+ element.classList.add('is-updating');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(element.isConnected)element.classList.remove('is-updating');
+ }));
+}
 function observeGentleCards(){
+ const activePage=document.querySelector('.page-view.is-active');
+ if(activePage)syncLazyImageLoading(activePage);
  const elements=document.querySelectorAll('.page-view.is-active > section:not(.hero),.page-view.is-active .hero-copy>.eyebrow,.page-view.is-active .hero-copy>h1,.page-view.is-active .hero-copy>.hero-desc,.page-view.is-active .hero-copy>.hero-buttons,.page-view.is-active .hero-product-art,.page-view.is-active .hero-index,.page-view.is-active .section-heading,.page-view.is-active .trust-item,.page-view.is-active .home-need-card,.page-view.is-active .home-product-card:not([aria-hidden="true"]),.page-view.is-active .product-card,.page-view.is-active .blog-card,.page-view.is-active .collection-card,.page-view.is-active .brand-card-curated,.page-view.is-active .about-intro,.page-view.is-active .about-value,.page-view.is-active .contact-form');
  if(gentleMotionQuery.matches||!('IntersectionObserver' in window)){
   elements.forEach(element=>element.classList.add('motion-reveal','motion-visible'));
@@ -709,6 +802,15 @@ function observeGentleCards(){
   element.classList.add('motion-reveal');
   gentleMotionObserver.observe(element);
  });
+ if(!gentleMotionFailsafeTimer&&activePage?.querySelector('.motion-reveal:not(.motion-visible)')){
+  gentleMotionFailsafeTimer=window.setTimeout(()=>{
+   document.querySelectorAll('.page-view.is-active .motion-reveal:not(.motion-visible)').forEach(element=>{
+    element.classList.add('motion-visible');
+    gentleMotionObserver?.unobserve(element);
+   });
+   gentleMotionFailsafeTimer=null;
+  },4500);
+ }
 }
 observeGentleCards();
 document.addEventListener('sbs:page-shown',observeGentleCards);
@@ -784,6 +886,7 @@ const skinRoutineAction=document.getElementById('routineExploreLabel');
 function renderSkinRoutine(){
  const recommendation=skinRoutineRecommendations[activeSkinRoutine];
  if(!recommendation)return;
+ animateContentUpdate(document.getElementById('routineRecommendation'));
  skinRoutineTabs?.querySelectorAll('[data-routine-filter]').forEach(button=>{
   const active=button.dataset.routineFilter===activeSkinRoutine;
   button.classList.toggle('is-active',active);
@@ -946,8 +1049,24 @@ function setProductCatalog(products,source){
   const categories=[...new Set(SBS_PRODUCTS.map(product=>normalizeCategoryText(product.cat)))].sort((a,b)=>a.localeCompare(b,'vi'));
   sbsCategorySelect.replaceChildren(new Option('Tất cả danh mục',''),...categories.map(category=>new Option(category,category)));
  }
- const heroImage=SBS_PRODUCTS.find(product=>product.img)?.img;
- if(heroProductImage){if(heroImage)heroProductImage.src=heroImage;else heroProductImage.removeAttribute('src');}
+ const heroProduct=SBS_PRODUCTS.find(product=>product.img&&/\b(basic ha|hyaluronic|hydration)\b/i.test(product.name))||SBS_PRODUCTS.find(product=>product.img);
+ if(heroProductImage){
+  if(heroProduct){
+   heroProductImage.src=heroProduct.img;
+   heroProductImage.alt=`${heroProduct.name} của ${heroProduct.brand}`;
+  }else{
+   heroProductImage.removeAttribute('src');
+   heroProductImage.alt='Sản phẩm chăm sóc da được tuyển chọn từ SKIN BY SARA';
+  }
+ }
+ if(heroProductCaption)heroProductCaption.textContent=heroProduct?heroProduct.brand:'CHĂM SÓC DA CÓ CHỌN LỌC';
+ if(heroProductArt)heroProductArt.setAttribute('aria-label',heroProduct?`Sản phẩm được tuyển chọn: ${heroProduct.name} của ${heroProduct.brand}`:'Sản phẩm chăm sóc da được tuyển chọn từ danh mục SKIN BY SARA');
+ document.querySelectorAll('[data-collection-image]').forEach(image=>{
+  const keywords=sbsCollectionCategories[image.dataset.collectionImage]||[];
+  const product=SBS_PRODUCTS.find(item=>item.img&&keywords.some(keyword=>item.cat.toLocaleLowerCase('vi').includes(keyword)));
+  if(product)image.src=product.img;
+  else image.removeAttribute('src');
+ });
  homeFeaturedIds=SBS_PRODUCTS.slice(0,4).map(product=>String(product.id));
  sbsRenderHomeHighlights();
  sbsRender();
@@ -1024,22 +1143,28 @@ function sbsRender(){
  sbsPage=Math.min(sbsPage,pages);
  const shown=list.slice((sbsPage-1)*sbsPageSize,sbsPage*sbsPageSize);
  const purchaseDisabled=productDataSource==='live'?'':' disabled title="Chờ xác nhận dữ liệu sản phẩm từ cửa hàng"';
+ animateContentUpdate(sbsGrid);
  sbsResultCount.textContent=`${list.length} sản phẩm${sbsCategory||sbsCategorySelect?.value?' trong danh mục đã chọn':''}${sbsConcernFilter?' · '+skinConcernLabels[sbsConcernFilter]:''}${sbsSkinFilter?' · '+sbsSkinSelect?.selectedOptions[0]?.textContent:''}${sbsBrandFilter?' · '+sbsBrandFilter:''}`;
- sbsGrid.innerHTML=shown.length?shown.map(p=>`
+ sbsGrid.innerHTML=shown.length?shown.map(p=>{
+  const badges=sbsProductBadgeMarkup(p);
+  return `
  <article class="product-card" data-product-card="${p.id}">
   <div class="product-media">
    <button type="button" class="product-photo" data-product-detail="${p.id}" aria-label="Xem ${p.name}">
     <img src="${p.img}" alt="${p.name}" loading="lazy">
-    <span class="product-tag">${p.tag}</span>
    </button>
+   ${badges}
    <button type="button" class="product-heart" data-product-heart="${p.id}" aria-label="${sbsWishlist.has(String(p.id))?'Bỏ yêu thích ':'Thêm vào yêu thích '}${p.name}" aria-pressed="${sbsWishlist.has(String(p.id))}">${sbsWishlist.has(String(p.id))?'♥':'♡'}</button>
+   <button type="button" class="product-quick-view" data-product-detail="${p.id}" aria-label="Xem nhanh ${p.name}">Xem nhanh <span aria-hidden="true">↗</span></button>
   </div>
   <div class="product-info">
-   <button type="button" class="product-title-link" data-product-detail="${p.id}"><h3 class="product-title">${p.name}</h3></button>
-   <div class="product-price-row"><span class="product-price">${p.priceText}</span></div>
+   <span class="product-brand">${p.brand}</span>
+   <h3 class="product-title"><button type="button" class="product-title-link" data-product-detail="${p.id}">${p.name}</button></h3>
+   <div class="product-price-row">${sbsProductPriceMarkup(p,'product-price')}</div>
    <div class="product-card-actions"><button type="button" class="product-add" data-product-add="${p.id}"${purchaseDisabled}>Thêm vào giỏ</button></div>
   </div>
- </article>`).join(''):`<div class="product-empty"><h3>${SBS_PRODUCTS.length?'Chưa tìm thấy sản phẩm phù hợp':'Chưa có dữ liệu sản phẩm'}</h3><p>${SBS_PRODUCTS.length?'Thử từ khóa khác hoặc chọn lại danh mục.':'Chạy seed.sql trong Supabase để thêm sản phẩm mẫu.'}</p>${SBS_PRODUCTS.length?'<button type="button" class="btn btn-outline" id="sbsClearFilters">Xóa bộ lọc</button>':''}</div>`;
+ </article>`;
+ }).join(''):`<div class="product-empty"><h3>${SBS_PRODUCTS.length?'Chưa tìm thấy sản phẩm phù hợp':'Chưa có dữ liệu sản phẩm'}</h3><p>${SBS_PRODUCTS.length?'Thử từ khóa khác hoặc chọn lại danh mục.':'Chạy seed.sql trong Supabase để thêm sản phẩm mẫu.'}</p>${SBS_PRODUCTS.length?'<button type="button" class="btn btn-outline" id="sbsClearFilters">Xóa bộ lọc</button>':''}</div>`;
  document.getElementById('productPageLabel').textContent=`${sbsPage} / ${pages}`;
  document.getElementById('productPrev').disabled=sbsPage<=1;
  document.getElementById('productNext').disabled=sbsPage>=pages;
@@ -1059,6 +1184,12 @@ function sbsAddCart(id){
  const p=SBS_PRODUCTS.find(x=>x.id===id);if(!p)return;
  const found=sbsCart.find(x=>x.id===id);if(found)found.qty++;else sbsCart.push({...p,qty:1});
  sbsUpdateCounts();
+ sbsCartToast.classList.remove('is-visible');
+ sbsCartToast.textContent='Đã thêm '+p.name+' vào giỏ hàng';
+ void sbsCartToast.offsetWidth;
+ sbsCartToast.classList.add('is-visible');
+ window.clearTimeout(sbsCartToastTimer);
+ sbsCartToastTimer=window.setTimeout(()=>sbsCartToast.classList.remove('is-visible'),2600);
 }
 function sbsToggleWish(id){
  if(sbsWishlist.has(id))sbsWishlist.delete(id);else sbsWishlist.add(id);
@@ -1360,7 +1491,10 @@ function sbsOpenWishlistProduct(id){
  if(!card)return;
  if(wishlistHighlightTimer)clearTimeout(wishlistHighlightTimer);
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  card.scrollIntoView({behavior:'smooth',block:'center'});
+  card.scrollIntoView({
+   behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',
+   block:'center'
+  });
   card.classList.remove('wishlist-highlight');
   void card.offsetWidth;
   card.classList.add('wishlist-highlight');
@@ -1407,6 +1541,7 @@ function renderBlog(){
   return matchesCategory&&matchesSearch;
  });
  document.getElementById('blogResultCount').textContent=posts.length+' bài viết'+(activeCategoryKey!==allCategoryKey?' · '+activeBlogCategory:'');
+ animateContentUpdate(blogGrid);
  blogGrid.innerHTML=posts.length?posts.map(post=>'<article class="blog-card" data-category="'+post.category+'"><div class="blog-card-art">'+(post.cover_image?'<img src="'+post.cover_image+'" alt="" loading="lazy">':'')+'<span>'+post.art+'</span></div><div class="blog-card-body"><div class="blog-card-meta"><span>'+post.category+'</span><span>'+post.date+'</span></div><h2>'+post.title+'</h2><p>'+post.excerpt+'</p><button class="blog-read" type="button" data-blog-read="'+post.id+'">ĐỌC BÀI VIẾT ↗</button></div></article>').join(''):SBS_BLOG_POSTS.length?'<div class="blog-empty">Không tìm thấy bài viết phù hợp. Hãy thử từ khóa khác.</div>':'<div class="blog-empty">Chưa có bài viết. Chạy seed.sql trong Supabase để thêm nội dung mẫu.</div>';
  observeGentleCards();
 }
@@ -1441,8 +1576,8 @@ document.getElementById('categoryChips')?.addEventListener('click',e=>{
  document.querySelectorAll('#categoryChips button').forEach(x=>x.classList.toggle('active',x===b));sbsRender();
 });
 document.querySelectorAll('[data-catalog-brand]').forEach(b=>b.addEventListener('click',()=>{sbsBrandFilter=b.dataset.catalogBrand||'';sbsCollectionFilter='';sbsCategory='';sbsConcernFilter='';if(sbsConcernSelect)sbsConcernSelect.value='';sbsCategorySelect.value='';sbsSearch.value='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',x===b));sbsRender();}));
-document.querySelectorAll('[data-brand-filter]').forEach(b=>b.addEventListener('click',()=>{sbsBrandFilter=b.dataset.brandFilter;sbsCollectionFilter='';sbsCategory='';sbsConcernFilter='';if(sbsConcernSelect)sbsConcernSelect.value='';sbsSkinFilter='';if(sbsSkinSelect)sbsSkinSelect.value='';sbsCategorySelect.value='';sbsSearch.value='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',x.dataset.catalogBrand===sbsBrandFilter));setActiveNav('products');showPage('products');sbsRender();window.scrollTo({top:0,behavior:'smooth'});}));
-document.querySelectorAll('[data-collection]').forEach(b=>b.addEventListener('click',()=>{sbsCollectionFilter=b.dataset.collection;sbsBrandFilter='';sbsCategory='';sbsConcernFilter='';if(sbsConcernSelect)sbsConcernSelect.value='';sbsSkinFilter='';if(sbsSkinSelect)sbsSkinSelect.value='';sbsCategorySelect.value='';sbsSearch.value='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',!x.dataset.catalogBrand));setActiveNav('products');showPage('products');sbsRender();window.scrollTo({top:0,behavior:'smooth'});}));
+document.querySelectorAll('[data-brand-filter]').forEach(b=>b.addEventListener('click',()=>{sbsBrandFilter=b.dataset.brandFilter;sbsCollectionFilter='';sbsCategory='';sbsConcernFilter='';if(sbsConcernSelect)sbsConcernSelect.value='';sbsSkinFilter='';if(sbsSkinSelect)sbsSkinSelect.value='';sbsCategorySelect.value='';sbsSearch.value='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',x.dataset.catalogBrand===sbsBrandFilter));setActiveNav('products');showPage('products');sbsRender();sbsScrollToTop();}));
+document.querySelectorAll('[data-collection]').forEach(b=>b.addEventListener('click',()=>{sbsCollectionFilter=b.dataset.collection;sbsBrandFilter='';sbsCategory='';sbsConcernFilter='';if(sbsConcernSelect)sbsConcernSelect.value='';sbsSkinFilter='';if(sbsSkinSelect)sbsSkinSelect.value='';sbsCategorySelect.value='';sbsSearch.value='';sbsPage=1;document.querySelectorAll('[data-catalog-brand]').forEach(x=>x.classList.toggle('active',!x.dataset.catalogBrand));setActiveNav('products');showPage('products');sbsRender();sbsScrollToTop();}));
 document.getElementById('productPrev')?.addEventListener('click',()=>{sbsPage--;sbsRender();});
 document.getElementById('productNext')?.addEventListener('click',()=>{sbsPage++;sbsRender();});
 sbsGrid?.addEventListener('click',e=>{

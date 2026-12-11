@@ -103,26 +103,26 @@
   </header>
 
   <main id="siteMain" aria-live="polite">
-    <section class="sara-hero-video" aria-label="Video giới thiệu sản phẩm">
-  <video class="sara-hero-video__player" autoplay muted loop playsinline preload="metadata">
-    <source src="assets/video/hero-banner.mp4" type="video/mp4">
-    Trình duyệt của bạn không hỗ trợ phát video.
-  </video>
-</section>
+    <section class="sara-hero-video" id="home-video" aria-label="Video giới thiệu sản phẩm">
+      <video class="sara-hero-video__player" autoplay muted loop playsinline preload="metadata">
+        <source src="assets/video/hero-banner.mp4" type="video/mp4">
+        Trình duyệt của bạn không hỗ trợ phát video.
+      </video>
+    </section>
     <section class="hero" id="home">
       <div class="hero-copy">
-        <p class="eyebrow">THE SKINCARE EDIT</p>
-        <h1>Làn da bạn,<br><em>được thấu hiểu.</em></h1>
-        <p class="hero-desc">Chăm da có chọn lọc cùng những sản phẩm từ Cocoon, Cỏ Mềm và Dr.Ceutics — bắt đầu từ điều làn da thực sự cần.</p>
+        <p class="eyebrow">SKIN BY SARA · YOUR SKINCARE EDIT</p>
+        <h1>Chăm da,<br><em>đúng điều bạn cần.</em></h1>
+        <p class="hero-desc">Khám phá những lựa chọn chăm sóc da có chủ đích từ Cocoon, Cỏ Mềm và Dr.Ceutics.</p>
         <div class="hero-buttons"><a class="btn btn-dark" href="#products">Khám phá sản phẩm <span>↗</span></a><a class="text-link" href="#collections">Chọn theo nhu cầu</a></div>
       </div>
-      <div class="hero-art hero-product-art" aria-label="Sản phẩm cấp ẩm Basic HA của Dr.Ceutics">
+      <div class="hero-art hero-product-art" aria-label="Sản phẩm chăm sóc da được tuyển chọn từ danh mục SKIN BY SARA">
         <span class="hero-art-edition" aria-hidden="true"><i></i> THE DAILY EDIT · NO. 01</span>
         <div class="art-sun"></div><div class="art-arch"></div><div class="hero-product-glow"></div>
-        <img id="heroProductImage" class="hero-product-image" alt="Basic HA Hydration của Dr.Ceutics" loading="eager">
-        <span class="hero-product-note">DAILY SKINCARE EDIT<br><b>HYDRATION · DR.CEUTICS</b></span>
+        <img id="heroProductImage" class="hero-product-image" alt="Sản phẩm chăm sóc da được tuyển chọn từ SKIN BY SARA" loading="eager" decoding="async" fetchpriority="high">
+        <span class="hero-product-note">PRODUCT SPOTLIGHT<br><b id="heroProductCaption">CHĂM SÓC DA CÓ CHỌN LỌC</b></span>
       </div>
-      <div class="hero-index"><span>01</span><span class="index-line"></span><span>04</span></div>
+      <div class="hero-index"><span>THOUGHTFUL</span><span class="index-line"></span><span>SKINCARE</span></div>
     </section>
 
     <section class="brand-marquee" id="brand-marquee" aria-label="Cam kết chăm sóc da của SKIN BY SARA">
@@ -208,10 +208,10 @@
       <div class="section-heading"><div><p class="eyebrow">CURATED SKINCARE EDITS</p><h2>Bộ sưu tập <em>theo nhu cầu.</em></h2></div><span class="muted">Chọn điều làn da đang cần</span></div>
       <p class="collection-intro">Các bộ sưu tập được sắp xếp theo mục tiêu chăm sóc da, không phụ thuộc vào thương hiệu. Bạn có thể khám phá nhiều lựa chọn từ cả ba thương hiệu trong cùng một nhu cầu.</p>
       <div class="collection-cards">
-        <article class="collection-card"><span class="collection-number">01</span><p class="eyebrow">AGE CARE · RETINOL</p><h3>Chăm sóc da lão hóa</h3><p>Lựa chọn chứa retinol và vitamin A dành cho quy trình chăm sóc da có dấu hiệu lão hóa.</p><div class="collection-meta"><span data-collection-count="age">0 sản phẩm</span> · Dr.Ceutics</div><button type="button" class="collection-cta" data-collection="age">Khám phá bộ sưu tập <span>↗</span></button></article>
-        <article class="collection-card"><span class="collection-number">02</span><p class="eyebrow">HYDRATION · SKIN BARRIER</p><h3>Cấp ẩm & phục hồi</h3><p>Những lựa chọn tập trung vào cấp nước, duy trì độ ẩm và hỗ trợ hàng rào bảo vệ da.</p><div class="collection-meta"><span data-collection-count="hydrate">0 sản phẩm</span> · Dr.Ceutics & Cocoon</div><button type="button" class="collection-cta" data-collection="hydrate">Khám phá bộ sưu tập <span>↗</span></button></article>
-        <article class="collection-card"><span class="collection-number">03</span><p class="eyebrow">EXFOLIATION · SMOOTH SKIN</p><h3>Làm mới bề mặt da</h3><p>Khám phá các sản phẩm tẩy tế bào chết, hỗ trợ làm sạch bề mặt và chăm sóc da mịn màng.</p><div class="collection-meta"><span data-collection-count="exfoliate">0 sản phẩm</span> · Dr.Ceutics, Cocoon & Cỏ Mềm</div><button type="button" class="collection-cta" data-collection="exfoliate">Khám phá bộ sưu tập <span>↗</span></button></article>
-        <article class="collection-card"><span class="collection-number">04</span><p class="eyebrow">DAILY CARE · BODY CARE</p><h3>Làm sạch & chăm sóc cơ thể</h3><p>Từ bước làm sạch, tẩy trang đến dưỡng thể và chăm sóc da tay trong thói quen hằng ngày.</p><div class="collection-meta"><span data-collection-count="daily">0 sản phẩm</span> · Cocoon, Cỏ Mềm & Dr.Ceutics</div><button type="button" class="collection-cta" data-collection="daily">Khám phá bộ sưu tập <span>↗</span></button></article>
+        <article class="collection-card"><figure class="collection-card-visual" aria-hidden="true"><img data-collection-image="age" alt="" loading="lazy" decoding="async"></figure><span class="collection-number">01</span><p class="eyebrow">AGE CARE · RETINOL</p><h3>Chăm sóc da lão hóa</h3><p>Lựa chọn chứa retinol và vitamin A dành cho quy trình chăm sóc da có dấu hiệu lão hóa.</p><div class="collection-meta"><span data-collection-count="age">0 sản phẩm</span> · Dr.Ceutics</div><button type="button" class="collection-cta" data-collection="age">Khám phá bộ sưu tập <span>↗</span></button></article>
+        <article class="collection-card"><figure class="collection-card-visual" aria-hidden="true"><img data-collection-image="hydrate" alt="" loading="lazy" decoding="async"></figure><span class="collection-number">02</span><p class="eyebrow">HYDRATION · SKIN BARRIER</p><h3>Cấp ẩm & phục hồi</h3><p>Những lựa chọn tập trung vào cấp nước, duy trì độ ẩm và hỗ trợ hàng rào bảo vệ da.</p><div class="collection-meta"><span data-collection-count="hydrate">0 sản phẩm</span> · Dr.Ceutics & Cocoon</div><button type="button" class="collection-cta" data-collection="hydrate">Khám phá bộ sưu tập <span>↗</span></button></article>
+        <article class="collection-card"><figure class="collection-card-visual" aria-hidden="true"><img data-collection-image="exfoliate" alt="" loading="lazy" decoding="async"></figure><span class="collection-number">03</span><p class="eyebrow">EXFOLIATION · SMOOTH SKIN</p><h3>Làm mới bề mặt da</h3><p>Khám phá các sản phẩm tẩy tế bào chết, hỗ trợ làm sạch bề mặt và chăm sóc da mịn màng.</p><div class="collection-meta"><span data-collection-count="exfoliate">0 sản phẩm</span> · Dr.Ceutics, Cocoon & Cỏ Mềm</div><button type="button" class="collection-cta" data-collection="exfoliate">Khám phá bộ sưu tập <span>↗</span></button></article>
+        <article class="collection-card"><figure class="collection-card-visual" aria-hidden="true"><img data-collection-image="daily" alt="" loading="lazy" decoding="async"></figure><span class="collection-number">04</span><p class="eyebrow">DAILY CARE · BODY CARE</p><h3>Làm sạch & chăm sóc cơ thể</h3><p>Từ bước làm sạch, tẩy trang đến dưỡng thể và chăm sóc da tay trong thói quen hằng ngày.</p><div class="collection-meta"><span data-collection-count="daily">0 sản phẩm</span> · Cocoon, Cỏ Mềm & Dr.Ceutics</div><button type="button" class="collection-cta" data-collection="daily">Khám phá bộ sưu tập <span>↗</span></button></article>
       </div><p class="collection-footnote">Gợi ý phân nhóm dựa trên tên, công dụng và thông tin sản phẩm trong danh sách bạn cung cấp. Hãy đọc hướng dẫn sử dụng và chọn sản phẩm phù hợp với tình trạng da.</p>
     </section>
     <section class="section-pad brand-section" id="brands">
